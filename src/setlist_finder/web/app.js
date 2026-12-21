@@ -1,10 +1,11 @@
 // Strokes Setlist Finder: front end. Plain JS, no build step.
 //
-// Flow: load all songs once -> user picks songs (autocomplete) -> GET /api/match
-// -> render one "window" per show. Videos already cached come with the match
-// response; for un-searched shows we call /api/shows/{id}/videos, automatically
-// only for the top AUTO_VIDEO results (each first search costs YouTube quota),
-// and behind a button for the rest.
+// Flow: load songs + filter options once -> user picks songs (autocomplete)
+// and optional filters -> GET /api/match -> render one "window" per show,
+// RESULT_LIMIT at a time with a "load more" button. Videos already cached
+// come with the match response; for un-searched shows we call
+// /api/shows/{id}/videos, automatically only for the first AUTO_VIDEO results
+// (each first search costs YouTube quota), and behind a button for the rest.
 //
 // Security: every piece of data is inserted with textContent / attributes via
 // el(), never innerHTML, so a strange song or video title can't inject HTML.
@@ -17,13 +18,16 @@ const RARE_PLAYS = 25; // songs played at fewer shows than this get a "rare" bad
 const EXAMPLES = [
   ["Eternal Summer", "Ode to the Mets", "Hard to Explain"],
   ["Under Control", "Trying Your Luck", "Barely Legal"],
-  ["Heart in a Cage", "Juicebox", "12:51"],
+  ["Killing Lies"],
 ];
 
 const state = {
   songs: [], // [{id, name, play_count, weight}]
   byId: new Map(),
   picked: [], // song ids, in pick order
+  filters: { from: "", to: "", country: "" },
+  facets: null, // {year_min, year_max, countries}
+  shown: 0, // how many results are on the page
   active: -1, // highlighted suggestion
   requestId: 0, // ignore responses to searches that are no longer current
 };
@@ -34,6 +38,10 @@ const suggestionList = $("#suggestions");
 const pickedList = $("#picked");
 const statusBox = $("#status");
 const resultList = $("#results");
+const filterBox = $("#filters");
+const yearFrom = $("#year-from");
+const yearTo = $("#year-to");
+const countrySelect = $("#country");
 
 // ---- tiny helpers -----------------------------------------------------------
 
@@ -86,25 +94,41 @@ const formatDate = (iso) =>
     day: "numeric",
   });
 
-const formatDuration = (s) =>
-  s == null
-    ? ""
-    : s >= 3600
-      ? `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`
-      : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+function formatTime(seconds) {
+  if (seconds == null) return "";
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = String(seconds % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+}
 
 const songIdsQuery = () => state.picked.map((id) => `song_ids=${id}`).join("&");
 
-/** A retro window: striped title bar + body. */
-function windowFrame(title, body, { tag = "div", className = "", accent = false } = {}) {
+function filterQuery() {
+  const params = new URLSearchParams();
+  if (state.filters.from) params.set("year_from", state.filters.from);
+  if (state.filters.to) params.set("year_to", state.filters.to);
+  if (state.filters.country) params.set("country", state.filters.country);
+  const text = params.toString();
+  return text ? `&${text}` : "";
+}
+
+/** A retro window: navy title bar + grey body. */
+function windowFrame(title, body, { tag = "div" } = {}) {
   return el(
     tag,
-    { class: `window ${className}`.trim() },
+    { class: "window" },
     el(
       "div",
-      { class: `titlebar${accent ? " titlebar--accent" : ""}` },
+      { class: "titlebar" },
       el("span", { class: "titlebar__name" }, title),
-      el("span", { class: "titlebar__controls", "aria-hidden": "true" }, el("i", {}, "_"), el("i", {}, "□"), el("i", {}, "✕")),
+      el(
+        "span",
+        { class: "titlebar__controls", "aria-hidden": "true" },
+        el("i", {}, "_"),
+        el("i", {}, "□"),
+        el("i", {}, "✕"),
+      ),
     ),
     el("div", { class: "window__body" }, body),
   );
@@ -237,28 +261,76 @@ input.addEventListener("blur", () => {
 });
 input.addEventListener("focus", renderSuggestions);
 
+// ---- filters ------------------------------------------------------------------
+
+function setupFilters(facets) {
+  state.facets = facets;
+  const years = [];
+  for (let y = facets.year_max; y >= facets.year_min; y--) years.push(y);
+  fill(yearFrom, el("option", { value: "" }, "any"), years.map((y) => el("option", { value: y }, y)));
+  fill(yearTo, el("option", { value: "" }, "any"), years.map((y) => el("option", { value: y }, y)));
+  fill(
+    countrySelect,
+    el("option", { value: "" }, "Any country"),
+    facets.countries.map((c) => el("option", { value: c.name }, `${c.name} (${c.shows})`)),
+  );
+  yearFrom.value = state.filters.from;
+  yearTo.value = state.filters.to;
+  countrySelect.value = state.filters.country;
+  filterBox.disabled = false;
+}
+
+function onFilterChange() {
+  state.filters = { from: yearFrom.value, to: yearTo.value, country: countrySelect.value };
+  // Keep the range sensible: if "from" is after "to", move "to" up to match.
+  if (state.filters.from && state.filters.to && +state.filters.from > +state.filters.to) {
+    state.filters.to = state.filters.from;
+    yearTo.value = state.filters.to;
+  }
+  search();
+}
+
+yearFrom.addEventListener("change", onFilterChange);
+yearTo.addEventListener("change", onFilterChange);
+countrySelect.addEventListener("change", onFilterChange);
+$("#reset-filters").addEventListener("click", () => {
+  yearFrom.value = yearTo.value = countrySelect.value = "";
+  onFilterChange();
+});
+
+const filtersActive = () => Boolean(state.filters.from || state.filters.to || state.filters.country);
+
 // ---- searching ----------------------------------------------------------------
 
 function syncUrl() {
   const url = new URL(location.href);
-  if (state.picked.length) url.searchParams.set("songs", state.picked.join(","));
-  else url.searchParams.delete("songs");
+  const set = (key, value) => (value ? url.searchParams.set(key, value) : url.searchParams.delete(key));
+  set("songs", state.picked.join(","));
+  set("from", state.filters.from);
+  set("to", state.filters.to);
+  set("country", state.filters.country);
   history.replaceState(null, "", url);
 }
 
-async function search() {
+async function search({ more = false } = {}) {
   syncUrl();
   const requestId = ++state.requestId;
   if (!state.picked.length) {
+    state.shown = 0;
     fill(resultList);
     showIntro();
     return;
   }
-  setStatus(el("p", {}, "> searching…"));
+  if (!more) {
+    state.shown = 0;
+    setStatus(el("p", {}, "> searching…"));
+  }
   try {
-    const data = await api(`/api/match?${songIdsQuery()}&limit=${RESULT_LIMIT}`);
+    const data = await api(
+      `/api/match?${songIdsQuery()}${filterQuery()}&limit=${RESULT_LIMIT}&offset=${state.shown}`,
+    );
     if (requestId !== state.requestId) return; // a newer search started meanwhile
-    renderResults(data);
+    renderResults(data, more);
   } catch (error) {
     if (requestId !== state.requestId) return;
     setStatus(el("p", { class: "error" }, `> error: ${error.message}`));
@@ -296,34 +368,50 @@ function showIntro() {
 
 // ---- results --------------------------------------------------------------------
 
-function renderResults(data) {
-  if (!data.results.length) {
-    setStatus(el("p", {}, "> no shows played any of those songs."));
-    fill(resultList);
-    return;
+function summary(data) {
+  const where = filtersActive() ? " (with your filters)" : "";
+  if (!data.total) return `> no shows played ${state.picked.length > 1 ? "any of those songs" : "that song"}${where}.`;
+  const shows = (n) => `${n} show${n === 1 ? "" : "s"}`;
+  if (state.picked.length === 1) return `> ${shows(data.total)} played it${where}.`;
+  if (data.full_matches) {
+    const rest = data.total - data.full_matches;
+    return `> ${shows(data.full_matches)} played every song you picked${where}` +
+      (rest ? `, ${rest} more played some.` : ".");
   }
-  const full = data.results.filter((r) => r.coverage >= 0.999).length;
-  setStatus(
-    el(
-      "p",
-      {},
-      full
-        ? `> ${full} show${full === 1 ? "" : "s"} played every song you picked.`
-        : "> no show played all of them. closest matches:",
-    ),
-  );
+  return `> no show played all of them${where}. ${shows(data.total)} played some; closest first:`;
+}
+
+function renderResults(data, more) {
+  setStatus(el("p", {}, summary(data)));
   const pickedNames = new Set(data.songs.map((s) => s.name));
-  fill(
-    resultList,
-    data.results.map((r, i) => resultCard(r, i + 1, pickedNames)),
-  );
+  const cards = data.results.map((r, i) => resultCard(r, data.offset + i + 1, pickedNames));
+  if (more) {
+    resultList.querySelector(".more")?.remove();
+    resultList.append(...cards);
+  } else {
+    fill(resultList, cards);
+  }
+  state.shown = data.offset + data.results.length;
+  if (state.shown < data.total) {
+    resultList.append(
+      el(
+        "li",
+        { class: "more" },
+        el(
+          "button",
+          { type: "button", class: "btn", onclick: () => search({ more: true }) },
+          `Load more (${data.total - state.shown} left)`,
+        ),
+      ),
+    );
+  }
 }
 
 function resultCard(result, rank, pickedNames) {
   const { show } = result;
   const where = [show.venue, show.city, show.country].filter(Boolean).join(", ");
   const percent = Math.round(result.coverage * 100);
-  const fileName = `show_${String(rank).padStart(2, "0")}  ${show.date.replaceAll("-", ".")}`;
+  const fileName = `SHOW_${String(rank).padStart(2, "0")}.EXE — ${show.date.replaceAll("-", ".")}`;
 
   const body = [
     el(
@@ -351,10 +439,24 @@ function resultCard(result, rank, pickedNames) {
         el("li", { class: "song miss" }, el("span", { class: "visually-hidden" }, "not played: "), name),
       ),
     ),
+    result.notes.length
+      ? el(
+          "ul",
+          { class: "notes", "aria-label": "Notes" },
+          result.notes.map((n) =>
+            el(
+              "li",
+              {},
+              `${n.song}: ${n.note}`,
+              n.source === "setlist.fm" ? el("span", { class: "src" }, " (setlist.fm)") : null,
+            ),
+          ),
+        )
+      : null,
     el(
       "div",
       { class: "links" },
-      el("a", { href: show.setlist_url, target: "_blank", rel: "noopener" }, "setlist.fm ↗"),
+      el("a", { href: show.setlist_url, target: "_blank", rel: "noopener" }, "Setlist on setlist.fm ↗"),
       setlistDetails(show.id, pickedNames, result.song_count),
     ),
     videoSection(result, rank),
@@ -363,7 +465,7 @@ function resultCard(result, rank, pickedNames) {
 }
 
 function setlistDetails(showId, pickedNames, songCount) {
-  const details = el("details", { class: "setlist" }, el("summary", {}, `tracklist (${songCount})`));
+  const details = el("details", { class: "setlist" }, el("summary", {}, `Tracklist (${songCount})`));
   details.addEventListener("toggle", async () => {
     if (!details.open || details.dataset.loaded) return;
     details.dataset.loaded = "1";
@@ -394,16 +496,15 @@ function setlistDetails(showId, pickedNames, songCount) {
 
 function videoSection(result, rank) {
   const box = el("div", { class: "videos" });
-  const matchedCount = result.matched.length;
   if (result.videos_searched) {
-    renderVideos(box, result.videos, matchedCount);
+    renderVideos(box, result.videos, result.matched);
   } else if (rank <= AUTO_VIDEO) {
     // Search when the window scrolls into view, not before.
     box.textContent = "> looking for videos…";
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) {
         observer.disconnect();
-        loadVideos(box, result.show.id, matchedCount);
+        loadVideos(box, result.show.id, result.matched);
       }
     });
     observer.observe(box);
@@ -412,38 +513,34 @@ function videoSection(result, rank) {
       box,
       el(
         "button",
-        { type: "button", class: "btn", onclick: () => loadVideos(box, result.show.id, matchedCount) },
-        "search youtube",
+        { type: "button", class: "btn", onclick: () => loadVideos(box, result.show.id, result.matched) },
+        "Search YouTube",
       ),
     );
   }
   return box;
 }
 
-async function loadVideos(box, showId, matchedCount) {
+async function loadVideos(box, showId, matched) {
   fill(box, "> searching youtube…");
   try {
     const data = await api(`/api/shows/${encodeURIComponent(showId)}/videos?${songIdsQuery()}`);
     if (!data.searched) fill(box, `> ${data.note || "videos aren't available right now."}`);
-    else renderVideos(box, data.videos, matchedCount);
+    else renderVideos(box, data.videos, matched);
   } catch (error) {
     fill(box, `> couldn't search youtube: ${error.message}`);
   }
 }
 
-function renderVideos(box, videos, matchedCount) {
+function renderVideos(box, videos, matched) {
   if (!videos.length) {
     fill(box, "> no video of this show found on youtube.");
     return;
   }
   const [best, ...others] = videos;
-  const note =
-    best.full_show && matchedCount >= 2
-      ? `Full-show recording: all ${matchedCount} of your songs in one video.`
-      : null;
   fill(
     box,
-    mediaPlayer(best, note),
+    mediaPlayer(best, matched),
     others.length
       ? el(
           "ul",
@@ -461,37 +558,58 @@ function renderVideos(box, videos, matchedCount) {
   );
 }
 
-/** A "media player" window. The thumbnail becomes a real YouTube player only when clicked. */
-function mediaPlayer(video, note) {
-  const screen = el(
+/** What to tell the user about where their song(s) are in this video. */
+function videoNote(video, matched) {
+  if (video.start_s != null && video.start_label) {
+    return `Starts at ${video.start_label} (${formatTime(video.start_s)}).`;
+  }
+  if (!video.full_show) return null;
+  if (matched.length === 1) {
+    return `Full show: ${matched[0]} is in here, but the uploader didn't timestamp it.`;
+  }
+  return `Full-show recording: all ${matched.length} of your songs in one video.`;
+}
+
+/**
+ * A "media player" window. The thumbnail becomes a real YouTube player only when
+ * clicked (keeps the page fast); it starts at video.start_s when we know where your
+ * song is, and "jump" buttons restart it at each of your songs' timestamps.
+ */
+function mediaPlayer(video, matched) {
+  let screen = el(
     "button",
     { type: "button", class: "screen", "aria-label": `Play: ${video.title}` },
     el("img", { src: `https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`, alt: "", loading: "lazy" }),
     el("span", { class: "play" }),
+    video.start_s != null ? el("span", { class: "starts-at" }, `▶ from ${formatTime(video.start_s)}`) : null,
   );
-  screen.addEventListener("click", () => {
-    screen.replaceWith(
-      el(
-        "div",
-        { class: "screen" },
-        el("iframe", {
-          src: `https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1`,
-          title: video.title,
-          allow: "autoplay; encrypted-media; picture-in-picture",
-          allowfullscreen: true,
-        }),
-      ),
+  const play = (start) => {
+    const params = new URLSearchParams({ autoplay: "1" });
+    if (start) params.set("start", String(start));
+    const frame = el(
+      "div",
+      { class: "screen" },
+      el("iframe", {
+        src: `https://www.youtube-nocookie.com/embed/${video.id}?${params}`,
+        title: video.title,
+        allow: "autoplay; encrypted-media; picture-in-picture",
+        allowfullscreen: true,
+      }),
     );
-  });
+    screen.replaceWith(frame);
+    screen = frame;
+  };
+  screen.addEventListener("click", () => play(video.start_s));
 
+  const note = videoNote(video, matched);
   return el(
     "div",
     { class: "media" },
     el(
       "div",
       { class: "titlebar" },
-      el("span", { class: "titlebar__name" }, "media_player.exe"),
-      el("span", { class: "titlebar__name" }, formatDuration(video.duration_s)),
+      el("span", { class: "titlebar__name" }, "Media Player"),
+      el("span", { class: "titlebar__name" }, formatTime(video.duration_s)),
     ),
     screen,
     el(
@@ -501,6 +619,20 @@ function mediaPlayer(video, note) {
       el("span", { class: "transport__title", title: video.title }, video.title),
       video.full_show ? el("span", { class: "tag" }, "FULL SHOW") : null,
     ),
+    video.song_moments.length > 1 || (video.song_moments.length === 1 && video.start_s == null)
+      ? el(
+          "div",
+          { class: "jumps" },
+          "Jump to:",
+          video.song_moments.map((m) =>
+            el(
+              "button",
+              { type: "button", class: "btn btn--small", onclick: () => play(m.start_s) },
+              `${m.song} ${formatTime(m.start_s)}`,
+            ),
+          ),
+        )
+      : null,
     note ? el("p", { class: "video-note" }, note) : null,
     el(
       "details",
@@ -515,15 +647,23 @@ function mediaPlayer(video, note) {
 
 async function init() {
   setStatus(el("p", {}, "> loading songs…"));
+  // Restore a shared link like /?songs=12,40&from=2020&country=Brazil
+  const params = new URL(location.href).searchParams;
+  state.filters = {
+    from: params.get("from") || "",
+    to: params.get("to") || "",
+    country: params.get("country") || "",
+  };
   try {
-    state.songs = await api("/api/songs");
+    const [songs, facets] = await Promise.all([api("/api/songs"), api("/api/filters")]);
+    state.songs = songs;
+    setupFilters(facets);
   } catch (error) {
     setStatus(el("p", { class: "error" }, `> couldn't load songs: ${error.message}`));
     return;
   }
   state.byId = new Map(state.songs.map((s) => [s.id, s]));
-  // Restore picks from a shared link like /?songs=12,40
-  const fromUrl = (new URL(location.href).searchParams.get("songs") || "")
+  const fromUrl = (params.get("songs") || "")
     .split(",")
     .map(Number)
     .filter((id) => state.byId.has(id));

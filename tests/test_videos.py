@@ -115,3 +115,64 @@ def test_full_show_comes_first_when_several_songs_picked(loaded):
     # One song: the Juicebox clip wins. Two songs: the full show covers both.
     assert finder.find(SF_SHOW, songs=["Juicebox"])[0].video_id == "meh"
     assert finder.find(SF_SHOW, songs=["Juicebox", "Hard to Explain"])[0].video_id == "good"
+
+
+SETLIST_DESC = "Full set!\n0:00 Juicebox\n4:40 Hard to Explain\n9:10 Take It or Leave It\n"
+FULL_WITH_CHAPTERS = YouTubeVideo(
+    id="chap",
+    title="The Strokes - Golden Gate Park, San Francisco 08/12/2006",
+    description=SETLIST_DESC,
+    channel="fan",
+    published_at=datetime(2006, 8, 14, tzinfo=UTC),
+    duration_s=3600,
+)
+
+
+def test_one_song_starts_at_its_chapter(loaded):
+    [pick] = VideoFinder(loaded, FakeYouTube([FULL_WITH_CHAPTERS])).find(
+        SF_SHOW, songs=["Hard to Explain"]
+    )
+    assert pick.start_s == 280
+    assert pick.start_label == "Hard to Explain"
+
+
+def test_several_songs_get_jump_points_and_start_at_zero(loaded):
+    [pick] = VideoFinder(loaded, FakeYouTube([FULL_WITH_CHAPTERS])).find(
+        SF_SHOW, songs=["Take It or Leave It", "Hard to Explain"]
+    )
+    assert pick.start_s is None
+    assert [(m.song, m.start_s) for m in pick.song_moments] == [
+        ("Hard to Explain", 280),
+        ("Take It or Leave It", 550),
+    ]
+
+
+def test_one_song_prefers_a_jumpable_full_show_over_a_plain_one(loaded):
+    plain = YouTubeVideo(**(FULL_WITH_CHAPTERS.model_dump() | {"id": "plain", "description": ""}))
+    picks = VideoFinder(loaded, FakeYouTube([plain, FULL_WITH_CHAPTERS])).find(
+        SF_SHOW, songs=["Hard to Explain"]
+    )
+    assert [p.video_id for p in picks] == ["chap", "plain"]
+
+
+def test_video_is_only_shown_for_its_best_matching_show(loaded):
+    from setlist_finder.models import VideoSearch
+
+    VideoFinder(loaded, FakeYouTube([GOOD])).find(SF_SHOW)
+    loaded.scalar(select(ShowVideo)).score = 0.6
+    # Pretend the same video was also found, with a higher score, for another show.
+    other = Setlist(
+        id="other", version_id="1", artist_mbid=MBID, event_date=date(2006, 8, 13), url="u"
+    )
+    loaded.add_all(
+        [
+            other,
+            ShowVideo(setlist_id="other", video_id="good", score=0.99, reasons=""),
+            VideoSearch(setlist_id="other", query="q", result_count=1),
+        ]
+    )
+    loaded.commit()
+
+    finder = VideoFinder(loaded)
+    assert finder.cached(SF_SHOW) == []
+    assert [p.video_id for p in finder.cached("other")] == ["good"]

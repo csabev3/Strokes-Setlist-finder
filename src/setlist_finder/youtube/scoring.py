@@ -8,8 +8,11 @@ Hard requirements (otherwise rejected):
   - uploaded on/after the show date
 
 Points (max 1.0):
-  +0.35  exact show date in the title (+0.20 if only in the description)
+  +0.35  exact show date in the title, or a description chapter for this show
+         (e.g. "08:06 Chicago, 09/15/2006" in a multi-show compilation)
   -0.40  a different date near the show in the title (another tour stop)
+  -0.40  a compilation of several shows with no chapter for this one
+  +0.20  exact show date elsewhere in the description
   +0.10  show year in the title (when no exact date)
   -0.40  a *different* year in the title, and not the show's year
   +0.30  venue/city words found (title counts fully, description half)
@@ -22,12 +25,16 @@ A video is shown to users if it scores at least MIN_SCORE.
 """
 
 import re
-import unicodedata
 from dataclasses import dataclass
-from datetime import date, timedelta
-from functools import lru_cache
+from datetime import date
 
+from setlist_finder.youtube.chapters import (
+    chapter_for_show,
+    is_show_compilation,
+    parse_chapters,
+)
 from setlist_finder.youtube.client import YouTubeVideo
+from setlist_finder.youtube.text import date_patterns, normalize, other_nearby_date
 
 MIN_SCORE = 0.35
 
@@ -35,20 +42,12 @@ MIN_SCORE = 0.35
 FULL_SHOW_MIN_S = 30 * 60
 _FULL_SHOW_TITLE = re.compile(r"\bfull (?:show|concert|set|performance)\b")
 
-# Tour stops are days apart, so a title naming a nearby date that isn't the
-# show's is almost certainly a different show (e.g. Chile on the 20th vs Brazil on the 25th).
-NEARBY_DAYS = 45
 
 # Words too generic to identify a venue ("Main Stage", "Escenario Principal").
 _STOPWORDS = {
     "the", "and", "of", "at", "de", "da", "do", "del", "la", "le", "el", "les", "los", "das",
     "stage", "main", "escenario", "principal", "scene", "palco", "buhne",
 }  # fmt: skip
-
-_MONTHS = [
-    "january", "february", "march", "april", "may", "june",
-    "july", "august", "september", "october", "november", "december",
-]  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -68,43 +67,6 @@ class VideoScore:
         return self.score >= MIN_SCORE
 
 
-def normalize(text: str) -> str:
-    """Lowercase, strip accents and punctuation: "São Paulo!" -> "sao paulo"."""
-    text = unicodedata.normalize("NFKD", text)
-    text = "".join(c for c in text if not unicodedata.combining(c)).lower()
-    return re.sub(r"[^a-z0-9]+", " ", text).strip()
-
-
-@lru_cache(maxsize=4096)
-def date_patterns(d: date) -> tuple[re.Pattern[str], ...]:
-    """Regexes for the common ways a date is written, on normalize()d text.
-
-    After normalize(), "25/03/2022", "2022-03-25" and "25.3.22" all become
-    space-separated numbers, so a handful of patterns cover most styles.
-    """
-    day, month, y, yy = d.day, d.month, d.year, d.year % 100
-    year = f"(?:{y}|{yy:02d})"
-    name = f"(?:{_MONTHS[month - 1]}|{_MONTHS[month - 1][:3]})"
-    ordinal = f"0?{day}(?:st|nd|rd|th)?"
-    patterns = [
-        rf"\b{y} 0?{month} 0?{day}\b",  # 2022-03-25
-        rf"\b0?{day} 0?{month} {year}\b",  # 25/03/2022, 25.3.22
-        rf"\b0?{month} 0?{day} {year}\b",  # 03/25/2022 (US)
-        rf"\b{name} {ordinal}\b",  # March 25th
-        rf"\b{ordinal} (?:of )?{name}\b",  # 25 March, 25th of March
-    ]
-    return tuple(re.compile(p) for p in patterns)
-
-
-def other_nearby_date(text: str, event: date) -> date | None:
-    """A date within NEARBY_DAYS of the show (but not the show's) written in `text`."""
-    for offset in range(-NEARBY_DAYS, NEARBY_DAYS + 1):
-        d = event + timedelta(days=offset)
-        if offset and any(p.search(text) for p in date_patterns(d)):
-            return d
-    return None
-
-
 def looks_like_full_show(title: str, duration_s: int | None) -> bool:
     """Long enough to be a whole set, or says so in the title."""
     if duration_s is not None and duration_s >= FULL_SHOW_MIN_S:
@@ -120,6 +82,7 @@ def place_tokens(show: ShowContext) -> set[str]:
 def score_video(video: YouTubeVideo, show: ShowContext) -> VideoScore:
     title = normalize(video.title)
     description = normalize(video.description)
+    chapters = parse_chapters(video.description)
 
     if "strokes" not in title and "strokes" not in normalize(video.channel):
         return VideoScore(0.0, ("no 'strokes' in title or channel",))
@@ -141,6 +104,10 @@ def score_video(video: YouTubeVideo, show: ShowContext) -> VideoScore:
         add(0.35, "exact date in title")
     elif other := other_nearby_date(title, show.event_date):
         add(-0.40, f"different date in title ({other:%b %d})")
+    elif chapter := chapter_for_show(chapters, show.event_date):
+        add(0.35, f"chapter for this show at {chapter.start_text}")
+    elif is_show_compilation(chapters):
+        add(-0.40, "compilation of other shows (no chapter for this one)")
     elif any(p.search(description) for p in patterns):
         add(0.20, "exact date in description")
     else:

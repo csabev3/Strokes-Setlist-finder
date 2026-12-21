@@ -1,0 +1,52 @@
+"""Text helpers shared by video scoring and chapter parsing."""
+
+import re
+import unicodedata
+from datetime import date, timedelta
+from functools import lru_cache
+
+# Tour stops are days apart, so a title naming a nearby date that isn't the
+# show's is almost certainly a different show (e.g. Chile on the 20th vs Brazil on the 25th).
+NEARBY_DAYS = 45
+
+_MONTHS = [
+    "january", "february", "march", "april", "may", "june",
+    "july", "august", "september", "october", "november", "december",
+]  # fmt: skip
+
+
+def normalize(text: str) -> str:
+    """Lowercase, strip accents and punctuation: "São Paulo!" -> "sao paulo"."""
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(c for c in text if not unicodedata.combining(c)).lower()
+    return re.sub(r"[^a-z0-9]+", " ", text).strip()
+
+
+@lru_cache(maxsize=4096)
+def date_patterns(d: date) -> tuple[re.Pattern[str], ...]:
+    """Regexes for the common ways a date is written, on normalize()d text.
+
+    After normalize(), "25/03/2022", "2022-03-25" and "25.3.22" all become
+    space-separated numbers, so a handful of patterns cover most styles.
+    """
+    day, month, y, yy = d.day, d.month, d.year, d.year % 100
+    year = f"(?:{y}|{yy:02d})"
+    name = f"(?:{_MONTHS[month - 1]}|{_MONTHS[month - 1][:3]})"
+    ordinal = f"0?{day}(?:st|nd|rd|th)?"
+    patterns = [
+        rf"\b{y} 0?{month} 0?{day}\b",  # 2022-03-25
+        rf"\b0?{day} 0?{month} {year}\b",  # 25/03/2022, 25.3.22
+        rf"\b0?{month} 0?{day} {year}\b",  # 03/25/2022 (US)
+        rf"\b{name} {ordinal}\b",  # March 25th
+        rf"\b{ordinal} (?:of )?{name}\b",  # 25 March, 25th of March
+    ]
+    return tuple(re.compile(p) for p in patterns)
+
+
+def other_nearby_date(text: str, event: date) -> date | None:
+    """A date within NEARBY_DAYS of the show (but not the show's) written in `text`."""
+    for offset in range(-NEARBY_DAYS, NEARBY_DAYS + 1):
+        d = event + timedelta(days=offset)
+        if offset and any(p.search(text) for p in date_patterns(d)):
+            return d
+    return None

@@ -25,6 +25,7 @@ once as a `SetlistIndex` and scored in Python: fast, and easy to test.
 import difflib
 import math
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 
@@ -48,11 +49,29 @@ class Show:
 
 
 @dataclass(frozen=True)
+class ShowFilter:
+    """Optional limits on which shows can match. None means "any"."""
+
+    year_from: int | None = None
+    year_to: int | None = None
+    country: str | None = None
+
+    def allows(self, show: "Show") -> bool:
+        year = show.event_date.year
+        if self.year_from is not None and year < self.year_from:
+            return False
+        if self.year_to is not None and year > self.year_to:
+            return False
+        return self.country is None or show.country == self.country
+
+
+@dataclass(frozen=True)
 class SongInfo:
     id: int
     name: str
     play_count: int  # number of shows it was played at
     weight: float
+    last_played: date | None = None  # most recent show that played it
 
 
 @dataclass(frozen=True)
@@ -76,6 +95,11 @@ class SetlistIndex:
     def __init__(self, shows: list[Show], song_names: dict[int, str]) -> None:
         self.shows = [s for s in shows if s.song_ids]  # skip empty/announced-only setlists
         play_counts = Counter(song_id for show in self.shows for song_id in show.song_ids)
+        last_played: dict[int, date] = {}
+        for show in self.shows:
+            for song_id in show.song_ids:
+                if song_id not in last_played or show.event_date > last_played[song_id]:
+                    last_played[song_id] = show.event_date
         n = len(self.shows)
         self.songs: dict[int, SongInfo] = {
             song_id: SongInfo(
@@ -83,6 +107,7 @@ class SetlistIndex:
                 name=song_names[song_id],
                 play_count=count,
                 weight=math.log((1 + n) / (1 + count)) + 1,
+                last_played=last_played[song_id],
             )
             for song_id, count in play_counts.items()
         }
@@ -132,8 +157,14 @@ class SetlistIndex:
             ids.append(song_id)
         return ids
 
-    def match(self, song_ids: list[int], limit: int = 10) -> list[Match]:
-        """Top `limit` shows that played at least one of the songs, best first."""
+    def match(
+        self, song_ids: list[int], limit: int | None = 10, where: ShowFilter | None = None
+    ) -> list[Match]:
+        """Top `limit` shows (all if None) that played at least one of the songs, best first.
+
+        `where` narrows which shows count (years, country). Rarity weights still
+        come from the band's whole history, so a song stays "rare" either way.
+        """
         query = frozenset(song_ids)
         unknown = query - self.songs.keys()
         if unknown:
@@ -144,6 +175,8 @@ class SetlistIndex:
         query_weight = self._weight(query)
         matches = []
         for show in self.shows:
+            if where is not None and not where.allows(show):
+                continue
             shared = query & show.song_ids
             if not shared:
                 continue
@@ -158,7 +191,24 @@ class SetlistIndex:
                 )
             )
         matches.sort(key=lambda m: (m.coverage, m.jaccard, m.show.event_date), reverse=True)
-        return matches[:limit]
+        return matches if limit is None else matches[:limit]
+
+    def song_notes(self, show: Show, song_ids: Iterable[int]) -> list[tuple[str, str]]:
+        """Notes worked out from the data: (song name, note) for this show."""
+        notes = []
+        for song_id in song_ids:
+            song = self.songs[song_id]
+            if song.play_count == 1:
+                notes.append((song.name, "only time ever played live"))
+            elif show.event_date == song.last_played:
+                notes.append((song.name, "most recent performance"))
+        return notes
+
+    def facets(self) -> tuple[int, int, Counter[str]]:
+        """Year range and show count per country, for building filter menus."""
+        years = [s.event_date.year for s in self.shows]
+        countries = Counter(s.country for s in self.shows if s.country)
+        return min(years, default=0), max(years, default=0), countries
 
     # ---- helpers ----------------------------------------------------------
 

@@ -12,20 +12,27 @@ so ~95 shows/day on YouTube's free 10,000 units. Hence:
 
 import logging
 from collections.abc import Iterable
+from dataclasses import dataclass, field
 from datetime import date
 
-from sqlalchemy import exists, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import exists, func, select
+from sqlalchemy.orm import Session, aliased, selectinload
 
 from setlist_finder.models import Setlist, SetlistSong, ShowVideo, Video, VideoSearch
+from setlist_finder.youtube.chapters import (
+    chapter_for_show,
+    chapter_for_song,
+    is_show_compilation,
+    parse_chapters,
+)
 from setlist_finder.youtube.client import YouTubeClient, YouTubeVideo
 from setlist_finder.youtube.scoring import (
     MIN_SCORE,
     ShowContext,
     looks_like_full_show,
-    normalize,
     score_video,
 )
+from setlist_finder.youtube.text import normalize
 
 log = logging.getLogger(__name__)
 
@@ -60,32 +67,115 @@ def _to_youtube_video(v: Video) -> YouTubeVideo:
     )
 
 
+@dataclass(frozen=True)
+class SongMoment:
+    song: str
+    start_s: int
+
+
+@dataclass(frozen=True)
+class VideoPick:
+    """A stored video chosen for a user's search, plus where to start playing it."""
+
+    show_video: ShowVideo
+    full_show: bool
+    start_s: int | None = None  # where the player should start, if we know
+    start_label: str | None = None  # what's at start_s, e.g. "Killing Lies"
+    song_moments: tuple[SongMoment, ...] = field(default=())  # chapters for picked songs
+
+    # Shortcuts so a pick can be used like the ShowVideo it wraps.
+    @property
+    def video(self) -> Video:
+        return self.show_video.video
+
+    @property
+    def video_id(self) -> str:
+        return self.show_video.video_id
+
+    @property
+    def score(self) -> float:
+        return self.show_video.score
+
+
+def pick_video(sv: ShowVideo, songs: list[str], event_date: date | None) -> VideoPick:
+    """Work out where to start a video for these songs, from its description chapters."""
+    video = sv.video
+    chapters = parse_chapters(video.description)
+    compilation = is_show_compilation(chapters)
+    show_chapter = chapter_for_show(chapters, event_date) if event_date and compilation else None
+
+    moments = []
+    if not compilation:  # in a show compilation, chapters are shows, not songs
+        for song in songs:
+            if chapter := chapter_for_song(chapters, song):
+                moments.append(SongMoment(song, chapter.start_s))
+
+    start_s = start_label = None
+    if len(songs) == 1 and moments:
+        start_s, start_label = moments[0].start_s, moments[0].song
+    elif show_chapter:
+        start_s, start_label = show_chapter.start_s, show_chapter.label
+    return VideoPick(
+        show_video=sv,
+        full_show=looks_like_full_show(video.title, video.duration_s),
+        start_s=start_s,
+        start_label=start_label,
+        song_moments=tuple(sorted(moments, key=lambda m: m.start_s)),
+    )
+
+
 def rank_for_songs(
-    videos: Iterable[ShowVideo], songs: Iterable[str] = (), limit: int = 3
-) -> list[ShowVideo]:
+    videos: Iterable[ShowVideo],
+    songs: Iterable[str] = (),
+    limit: int = 3,
+    event_date: date | None = None,
+) -> list[VideoPick]:
     """Order a show's videos for the songs a user picked (`songs` = picks it played).
 
-    - 2+ songs: a full-show recording first, since one video covers them all;
-      then clips that name one of the songs; then by score.
-    - 1 song: a clip of that song first; then full shows; then by score.
+    - 1 song: a clip of that song first; then a video we can start at that song
+      (a chapter timestamp); then a full show; then by score.
+    - 2+ songs: a full-show recording first, since one video covers them all
+      (the one with the most of your songs timestamped wins); then clips that
+      name one of the songs; then by score.
 
     Scores are stored per show; which songs a user picked is only known at query
     time, so this preference is applied here rather than baked into the score.
     """
+    songs = list(songs)
     wanted = [f" {normalize(s)} " for s in songs]
+    picks = [pick_video(sv, songs, event_date) for sv in videos]
 
-    def names_a_song(sv: ShowVideo) -> bool:
-        title = f" {normalize(sv.video.title)} "
+    def names_a_song(p: VideoPick) -> bool:
+        title = f" {normalize(p.video.title)} "
         return any(w in title for w in wanted)
 
-    def full_show(sv: ShowVideo) -> bool:
-        return looks_like_full_show(sv.video.title, sv.video.duration_s)
+    def key(p: VideoPick) -> tuple:
+        if len(songs) >= 2:
+            return (p.full_show, len(p.song_moments), names_a_song(p), p.score)
+        if names_a_song(p) and not p.full_show:
+            tier = 3  # a clip of the song itself
+        elif p.start_s is not None:
+            tier = 2  # can jump straight to the song / this show's part
+        elif p.full_show:
+            tier = 1  # the song is in there somewhere
+        else:
+            tier = 0
+        return (tier, p.score)
 
-    if len(wanted) >= 2:
-        key = lambda sv: (full_show(sv), names_a_song(sv), sv.score)  # noqa: E731
-    else:
-        key = lambda sv: (names_a_song(sv), full_show(sv), sv.score)  # noqa: E731
-    return sorted(videos, key=key, reverse=True)[:limit]
+    return sorted(picks, key=key, reverse=True)[:limit]
+
+
+def _best_show_for_video():
+    """SQL condition: this row is the video's best-scoring show.
+
+    A video can come up in searches for several shows (e.g. a tour compilation);
+    it's only shown for the show it matches best.
+    """
+    other = aliased(ShowVideo)
+    best = (
+        select(func.max(other.score)).where(other.video_id == ShowVideo.video_id).scalar_subquery()
+    )
+    return ShowVideo.score >= best
 
 
 class VideoFinder:
@@ -97,16 +187,21 @@ class VideoFinder:
 
     def cached(
         self, setlist_id: str, limit: int = 3, songs: Iterable[str] = ()
-    ) -> list[ShowVideo] | None:
+    ) -> list[VideoPick] | None:
         """Best accepted videos for a show, or None if it was never searched."""
         if self.session.get(VideoSearch, setlist_id) is None:
             return None
+        setlist = self.session.get(Setlist, setlist_id)
         accepted = self.session.scalars(
             select(ShowVideo)
-            .where(ShowVideo.setlist_id == setlist_id, ShowVideo.score >= MIN_SCORE)
+            .where(
+                ShowVideo.setlist_id == setlist_id,
+                ShowVideo.score >= MIN_SCORE,
+                _best_show_for_video(),
+            )
             .options(selectinload(ShowVideo.video))
         )
-        return rank_for_songs(accepted, songs, limit)
+        return rank_for_songs(accepted, songs, limit, setlist.event_date if setlist else None)
 
     def cached_many(self, setlist_ids: list[str]) -> dict[str, list[ShowVideo]]:
         """Accepted videos for many shows in two queries (for a page of results).
@@ -123,12 +218,38 @@ class VideoFinder:
         if searched:
             rows = self.session.scalars(
                 select(ShowVideo)
-                .where(ShowVideo.setlist_id.in_(list(searched)), ShowVideo.score >= MIN_SCORE)
+                .where(
+                    ShowVideo.setlist_id.in_(list(searched)),
+                    ShowVideo.score >= MIN_SCORE,
+                    _best_show_for_video(),
+                )
                 .options(selectinload(ShowVideo.video))
             )
             for row in rows:
                 result[row.setlist_id].append(row)
         return result
+
+    def video_status(self, setlist_ids: list[str]) -> dict[str, bool]:
+        """For each *searched* show: True if it has a video. Un-searched shows are left out."""
+        if not setlist_ids:
+            return {}
+        searched = set(
+            self.session.scalars(
+                select(VideoSearch.setlist_id).where(VideoSearch.setlist_id.in_(setlist_ids))
+            )
+        )
+        with_video = set(
+            self.session.scalars(
+                select(ShowVideo.setlist_id)
+                .where(
+                    ShowVideo.setlist_id.in_(list(searched)),
+                    ShowVideo.score >= MIN_SCORE,
+                    _best_show_for_video(),
+                )
+                .distinct()
+            )
+        )
+        return {sid: sid in with_video for sid in searched}
 
     # ---- calling YouTube (costs quota) ------------------------------------
 
@@ -160,7 +281,7 @@ class VideoFinder:
         self.session.commit()
         return sorted((r for r in rows if r.score >= MIN_SCORE), key=lambda r: -r.score)
 
-    def find(self, setlist_id: str, limit: int = 3, songs: Iterable[str] = ()) -> list[ShowVideo]:
+    def find(self, setlist_id: str, limit: int = 3, songs: Iterable[str] = ()) -> list[VideoPick]:
         """Cached videos if we have them, otherwise search now."""
         cached = self.cached(setlist_id, limit, songs)
         if cached is not None:
@@ -168,7 +289,10 @@ class VideoFinder:
         setlist = self.session.get(Setlist, setlist_id)
         if setlist is None:
             raise KeyError(setlist_id)
-        return rank_for_songs(self.search_show(setlist), songs, limit)
+        self.search_show(setlist)
+        # Read back through cached() so the same rules apply (e.g. a video that
+        # matches another show better isn't shown here).
+        return self.cached(setlist_id, limit, songs) or []
 
     def backfill(self, artist_mbid: str, limit: int, today: date | None = None) -> int:
         """Search up to `limit` never-searched past shows, newest first."""

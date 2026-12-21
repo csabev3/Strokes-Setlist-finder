@@ -15,6 +15,11 @@ class SongOut(BaseModel):
     weight: float = Field(description="Rarity weight used in matching (rarer = higher)")
 
 
+class SongMomentOut(BaseModel):
+    song: str
+    start_s: int
+
+
 class VideoOut(BaseModel):
     id: str
     url: str
@@ -24,6 +29,13 @@ class VideoOut(BaseModel):
     duration_s: int | None
     score: float = Field(description="How likely this is footage of the show, 0-1")
     full_show: bool = Field(description="Looks like a recording of the whole set")
+    start_s: int | None = Field(
+        None, description="Where to start playing (a chapter for your song or this show)"
+    )
+    start_label: str | None = Field(None, description="What's at start_s")
+    song_moments: list[SongMomentOut] = Field(
+        default=[], description="Timestamps of your picked songs, from the description"
+    )
     reasons: list[str]
 
 
@@ -35,6 +47,12 @@ class ShowOut(BaseModel):
     country: str | None
     tour: str | None
     setlist_url: str = Field(description="Source setlist on setlist.fm")
+
+
+class SongNoteOut(BaseModel):
+    song: str
+    note: str = Field(description='e.g. "Live debut", "First time since 2011"')
+    source: str = Field(description='"setlist.fm" (from the setlist) or "stats" (worked out)')
 
 
 class MatchOut(BaseModel):
@@ -49,10 +67,14 @@ class MatchOut(BaseModel):
         "call /api/shows/{id}/videos to search."
     )
     videos: list[VideoOut]
+    notes: list[SongNoteOut] = Field(default=[], description="Notes about your songs at this show")
 
 
 class MatchResponse(BaseModel):
     songs: list[SongOut]
+    total: int = Field(description="How many shows played at least one of the songs")
+    full_matches: int = Field(description="How many shows played all of them")
+    offset: int
     results: list[MatchOut]
 
 
@@ -73,6 +95,17 @@ class VideosResponse(BaseModel):
     searched: bool
     videos: list[VideoOut]
     note: str | None = None
+
+
+class CountryCount(BaseModel):
+    name: str
+    shows: int
+
+
+class Filters(BaseModel):
+    year_min: int
+    year_max: int
+    countries: list[CountryCount] = Field(description="Most shows first")
 
 
 class Health(BaseModel):

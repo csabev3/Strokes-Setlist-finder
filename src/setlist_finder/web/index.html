@@ -49,6 +49,20 @@
           <p class="hint">
             Up to 10 songs · rare songs count for more · only songs played live are listed
           </p>
+
+          <fieldset class="filters" id="filters" disabled>
+            <legend>Filters</legend>
+            <label>Years
+              <select id="year-from" aria-label="From year"></select>
+            </label>
+            <label>to
+              <select id="year-to" aria-label="To year"></select>
+            </label>
+            <label>Country
+              <select id="country"><option value="">Any country</option></select>
+            </label>
+            <button type="button" class="btn" id="reset-filters">Reset</button>
+          </fieldset>
         </div>
       </section>
 

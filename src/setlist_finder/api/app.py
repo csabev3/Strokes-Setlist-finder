@@ -29,24 +29,27 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from setlist_finder import STROKES_MBID
 from setlist_finder.api.schemas import (
+    CountryCount,
+    Filters,
     Health,
     MatchOut,
     MatchResponse,
     SetlistSongOut,
     ShowDetail,
     ShowOut,
+    SongMomentOut,
+    SongNoteOut,
     SongOut,
     VideoOut,
     VideosResponse,
 )
 from setlist_finder.config import get_settings
 from setlist_finder.db import init_db, make_engine
-from setlist_finder.matching import SetlistIndex, Show, SongInfo
-from setlist_finder.models import Setlist, SetlistSong, ShowVideo
+from setlist_finder.matching import SetlistIndex, Show, ShowFilter, SongInfo
+from setlist_finder.models import Setlist, SetlistSong
 from setlist_finder.quota import DailyQuota, QuotaExceeded
-from setlist_finder.videos import VideoFinder, rank_for_songs
+from setlist_finder.videos import VideoFinder, VideoPick, rank_for_songs
 from setlist_finder.youtube.client import YouTubeClient, YouTubeError
-from setlist_finder.youtube.scoring import looks_like_full_show
 
 WEB_DIR = FilePath(__file__).parent.parent / "web"  # index.html, app.js, style.css
 MAX_PICKS = 10
@@ -105,8 +108,8 @@ def song_out(song: SongInfo) -> SongOut:
     )
 
 
-def video_out(sv: ShowVideo) -> VideoOut:
-    v = sv.video
+def video_out(pick: VideoPick) -> VideoOut:
+    v = pick.video
     return VideoOut(
         id=v.id,
         url=v.url,
@@ -114,9 +117,12 @@ def video_out(sv: ShowVideo) -> VideoOut:
         channel=v.channel,
         published_at=v.published_at,
         duration_s=v.duration_s,
-        score=sv.score,
-        full_show=looks_like_full_show(v.title, v.duration_s),
-        reasons=sv.reasons.splitlines(),
+        score=pick.score,
+        full_show=pick.full_show,
+        start_s=pick.start_s,
+        start_label=pick.start_label,
+        song_moments=[SongMomentOut(song=m.song, start_s=m.start_s) for m in pick.song_moments],
+        reasons=pick.show_video.reasons.splitlines(),
     )
 
 
@@ -130,6 +136,37 @@ def show_out(show: Show) -> ShowOut:
         tour=show.tour,
         setlist_url=show.url,
     )
+
+
+def song_notes(
+    session: Session, index: SetlistIndex, results: list, picked: set[int]
+) -> dict[str, list[SongNoteOut]]:
+    """Notes about the picked songs at each result show.
+
+    Two sources: setlist.fm's own per-song notes ("Live debut", "First time
+    since 2011", ...), and facts worked out from our data ("only time ever
+    played live", "most recent performance").
+    """
+    out: dict[str, list[SongNoteOut]] = {m.show.id: [] for m in results}
+    if not results:
+        return out
+    rows = session.execute(
+        select(SetlistSong.setlist_id, SetlistSong.song_id, SetlistSong.info).where(
+            SetlistSong.setlist_id.in_(list(out)),
+            SetlistSong.song_id.in_(list(picked)),
+            SetlistSong.info.is_not(None),
+            SetlistSong.info != "",
+        )
+    )
+    for setlist_id, song_id, info in rows:
+        if song_id in index.songs:
+            out[setlist_id].append(
+                SongNoteOut(song=index.songs[song_id].name, note=info, source="setlist.fm")
+            )
+    for m in results:
+        for name, note in index.song_notes(m.show, picked & m.show.song_ids):
+            out[m.show.id].append(SongNoteOut(song=name, note=note, source="stats"))
+    return out
 
 
 # ---- the app -----------------------------------------------------------------
@@ -185,22 +222,66 @@ def create_app(
         """Every song played live at least once, alphabetically (for the song picker)."""
         return [song_out(s) for s in sorted(index.songs.values(), key=lambda s: s.name.casefold())]
 
+    @app.get("/api/filters", response_model=Filters)
+    def filters(index: IndexDep) -> Filters:
+        """Year range and countries (with show counts), for the filter menus."""
+        year_min, year_max, countries = index.facets()
+        return Filters(
+            year_min=year_min,
+            year_max=year_max,
+            countries=[CountryCount(name=n, shows=c) for n, c in countries.most_common()],
+        )
+
     @app.get("/api/match", response_model=MatchResponse)
     def match(
         song_ids: Annotated[list[int], Query(min_length=1, max_length=MAX_PICKS)],
         index: IndexDep,
         session: SessionDep,
         limit: Annotated[int, Query(ge=1, le=50)] = 10,
+        offset: Annotated[int, Query(ge=0)] = 0,
+        year_from: Annotated[int | None, Query(ge=1990, le=2100)] = None,
+        year_to: Annotated[int | None, Query(ge=1990, le=2100)] = None,
+        country: Annotated[str | None, Query(max_length=64)] = None,
     ) -> MatchResponse:
-        """Shows ranked by how well they match the picked songs, with any cached videos."""
+        """Shows ranked by how well they match the picked songs, with any cached videos.
+
+        Ranking: match (coverage) first. Among shows with the same match, ones
+        with a video come first, then ones not searched on YouTube yet, then
+        ones known to have none; then weighted Jaccard; then most recent.
+
+        Optional filters: `year_from`/`year_to` (inclusive) and `country`
+        (exact name, as listed by /api/filters). Page with `offset`/`limit`.
+        """
+        if year_from is not None and year_to is not None and year_from > year_to:
+            raise HTTPException(422, "year_from must not be after year_to")
+        where = ShowFilter(year_from=year_from, year_to=year_to, country=country or None)
         try:
-            results = index.match(song_ids, limit=limit)
+            everything = index.match(song_ids, limit=None, where=where)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
-        videos = VideoFinder(session).cached_many([m.show.id for m in results])
+        finder = VideoFinder(session)
+        status = finder.video_status([m.show.id for m in everything])
+        video_rank = {True: 2, None: 1, False: 0}  # has video > not searched yet > none
+
+        def rank_key(m):
+            return (
+                round(m.coverage, 6),
+                video_rank[status.get(m.show.id)],
+                m.jaccard,
+                m.show.event_date,
+            )
+
+        everything.sort(key=rank_key, reverse=True)
+        results = everything[offset : offset + limit]
+        videos = finder.cached_many([m.show.id for m in results])
+        notes = song_notes(session, index, results, set(song_ids))
+
         return MatchResponse(
             songs=[song_out(index.songs[i]) for i in dict.fromkeys(song_ids)],
+            total=len(everything),
+            full_matches=sum(1 for m in everything if m.coverage >= 0.9999),
+            offset=offset,
             results=[
                 MatchOut(
                     show=show_out(m.show),
@@ -211,8 +292,12 @@ def create_app(
                     missing=list(m.missing),
                     videos_searched=m.show.id in videos,
                     videos=[
-                        video_out(sv) for sv in rank_for_songs(videos.get(m.show.id, []), m.matched)
+                        video_out(p)
+                        for p in rank_for_songs(
+                            videos.get(m.show.id, []), m.matched, event_date=m.show.event_date
+                        )
                     ],
+                    notes=notes.get(m.show.id, []),
                 )
                 for m in results
             ],
@@ -264,11 +349,11 @@ def create_app(
             raise HTTPException(404, "Show not found")
         songs = [index.songs[i].name for i in song_ids or [] if i in index.songs]
 
-        def respond(videos: list[ShowVideo] | None, note: str | None = None) -> VideosResponse:
+        def respond(videos: list[VideoPick] | None, note: str | None = None) -> VideosResponse:
             return VideosResponse(
                 setlist_id=setlist_id,
                 searched=videos is not None,
-                videos=[video_out(sv) for sv in videos or []],
+                videos=[video_out(p) for p in videos or []],
                 note=note,
             )
 

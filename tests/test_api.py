@@ -170,3 +170,62 @@ def test_serves_web_page(engine):
     assert "setlist.fm" in page.text  # attribution required by setlist.fm's terms
     assert client.get("/app.js").status_code == 200
     assert client.get("/api/health").json()["status"] == "ok"  # API still wins over static
+
+
+def test_filters_endpoint_and_match_filters(engine):
+    client = make_client(engine)
+    facets = client.get("/api/filters").json()
+    assert facets == {
+        "year_min": 2006,
+        "year_max": 2006,
+        "countries": [{"name": "United States", "shows": 1}],
+    }
+    sid = song_id(client, "Juicebox")
+    hit = client.get("/api/match", params={"song_ids": [sid], "country": "United States"})
+    miss = client.get("/api/match", params={"song_ids": [sid], "year_from": 2010})
+    bad = client.get("/api/match", params={"song_ids": [sid], "year_from": 2010, "year_to": 2000})
+    assert len(hit.json()["results"]) == 1
+    assert miss.json()["results"] == []
+    assert bad.status_code == 422
+
+
+def test_match_reports_totals_and_pages(engine):
+    client = make_client(engine)
+    sid = song_id(client, "Juicebox")
+    body = client.get("/api/match", params={"song_ids": [sid]}).json()
+    assert (body["total"], body["full_matches"], body["offset"]) == (1, 1, 0)
+    page2 = client.get("/api/match", params={"song_ids": [sid], "offset": 1}).json()
+    assert page2["results"] == [] and page2["total"] == 1
+
+
+def test_match_includes_song_notes(engine):
+    client = make_client(engine)
+    sid = song_id(client, "I\u2019ll Try Anything Once")
+    [result] = client.get("/api/match", params={"song_ids": [sid]}).json()["results"]
+    notes = {(n["note"], n["source"]) for n in result["notes"]}
+    assert ("acoustic", "setlist.fm") in notes  # from the setlist itself
+    assert ("only time ever played live", "stats") in notes  # worked out from our data
+
+
+def test_shows_with_videos_rank_first_among_equal_matches(page1):
+    # Two identical setlists on different dates; only the OLDER one has a video.
+    # Without videos, newer wins ties; with one, the show with a video comes first.
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    Base.metadata.create_all(engine)
+    twin = page1["setlist"][0] | {"id": "twin0001", "versionId": "x", "eventDate": "01-01-2010"}
+    page = page1 | {"setlist": [page1["setlist"][0], twin]}
+    with Session(engine) as session:
+        SetlistIngester(session).ingest(SetlistPage.model_validate(page).setlist)
+
+    client = make_client(engine, FakeYouTube([GOOD]))
+    sid = song_id(client, "Juicebox")
+
+    def order():
+        body = client.get("/api/match", params={"song_ids": [sid]}).json()
+        return [r["show"]["id"] for r in body["results"]]
+
+    assert order() == ["twin0001", SF_SHOW]  # tie -> newest first
+    client.get(f"/api/shows/{SF_SHOW}/videos")  # SF (2006) gets a video
+    assert order() == [SF_SHOW, "twin0001"]

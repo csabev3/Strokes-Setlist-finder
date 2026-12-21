@@ -43,7 +43,13 @@ so a staple like "Hard to Explain" (~550 shows) is worth ~1.2 and a rarity like
 2. **Weighted Jaccard** (tie-breaker): how much of the show is your picks.
 
 Coverage comes first, so a full concert with all your songs beats a short TV
-spot with one. Intro tapes don't count.
+spot with one. Intro tapes don't count. On the website, among shows that match
+equally well, shows with a video come before shows without one.
+
+You can narrow results by year range and country (`ShowFilter`). Each result
+also carries **notes** about your songs: setlist.fm's own notes ("Live debut",
+"First time since 2011", "Crowd request") plus ones worked out from the data
+("only time ever played live", "most recent performance").
 
 ```
 $ uv run python -m setlist_finder match "Eternal Summer" "Ode to the Mets" "Hard to Explain"
@@ -64,7 +70,17 @@ uploaded on or after the show date, then score every result
 - **Points against:** a nearby *different* date (another tour stop), a different year, Shorts.
 
 Each score keeps its reasons (e.g. `+0.35 exact date in title`), so the ranking
-is easy to inspect. When you pick 2+ songs, a full-show recording (30+ minutes, or "full
+is easy to inspect.
+
+**Chapters** ([`youtube/chapters.py`](src/setlist_finder/youtube/chapters.py)):
+many uploads list timestamps in their description (`4:40 Killing Lies`). They are used to:
+- spot **compilations** of many shows (several dated chapters) and only credit
+  the video to the show that has its own chapter;
+- start the player at **your song** when you pick one, and offer "jump to"
+  buttons for each of your songs in a full-show video.
+
+A video is only ever shown for the **one show it matches best**, so two shows
+never share the same video. When you pick 2+ songs, a full-show recording (30+ minutes, or "full
 show" in the title) is shown first, since it covers them all. With one song, a
 clip whose title names it comes first.
 
@@ -84,7 +100,8 @@ FastAPI app with interactive docs at `/docs`. Start it with
 | Endpoint | Returns | Uses YouTube quota? |
 |---|---|---|
 | `GET /api/songs` | every song played live, with play count and rarity weight | no |
-| `GET /api/match?song_ids=12&song_ids=40` | shows ranked by match, with cached videos | no |
+| `GET /api/match?song_ids=12&song_ids=40` | shows ranked by match, with cached videos and notes. Optional `year_from`, `year_to`, `country`, `limit`, `offset`; returns `total` and `full_matches` for paging | no |
+| `GET /api/filters` | year range and countries (with show counts) for the filter menus | no |
 | `GET /api/shows/{id}` | one show's full setlist | no |
 | `GET /api/shows/{id}/videos` | videos of a show; searches YouTube the first time | once per show, ever |
 | `GET /api/health` | status and data counts | no |
@@ -100,19 +117,24 @@ and reloads every 10 minutes to pick up new `ingest` runs.
 Plain HTML/CSS/JS with no build step, served by FastAPI at `/`, styled as a retro
 desktop: each show is a "window" and each video a "media player". Pick songs with an
 autocomplete (arrow keys, Enter, Backspace). Results show the match, which of your
-songs were played, the full setlist, and the best video. The URL keeps your picks
-(`/?songs=12,40`), so a search can be shared. Video thumbnails only turn into
+songs were played, notes, the full setlist, and the best video. Filter by years
+and country; results come 10 at a time with a "Load more" button and a true total.
+The URL keeps your picks and filters (`/?songs=12,40&from=2020&country=Canada`),
+so a search can be shared. The colours follow [thestrokes.com](https://www.thestrokes.com)'s
+palette. Video thumbnails only turn into
 YouTube players when clicked, which keeps the page light. Videos load
 automatically only for the top 3 un-searched results; the rest have a button,
 so one visit can't use up the YouTube quota.
 
 ## Setup
 
-You need [uv](https://docs.astral.sh/uv/) and Docker.
+You need [uv](https://docs.astral.sh/uv/) and a Postgres database: either a free
+[Neon](https://neon.com) database (put its URL in `DATABASE_URL`) or a local one
+with Docker (`docker compose up -d`).
 
 ```bash
 cp .env.example .env          # then paste your API keys into .env
-docker compose up -d          # start local Postgres
+docker compose up -d          # only if using local Postgres instead of Neon
 uv sync                       # install dependencies
 uv run python -m setlist_finder ingest -v   # fetch every Strokes setlist (~1 min)
 uv run python -m setlist_finder stats       # see what was loaded
