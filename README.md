@@ -6,7 +6,7 @@ ranked by closeness, with a YouTube video of the show when one exists.
 setlist.fm shows one concert, or one song's stats, at a time. This project pulls
 every Strokes setlist into Postgres so you can query across all of them.
 
-> **Status:** data pipeline, matching and YouTube search done. API and frontend are next.
+> **Status:** data pipeline, matching, YouTube search and REST API done. Frontend is next.
 
 ## How it works
 
@@ -75,6 +75,25 @@ shown first.
 - `videos --limit 90` backfills un-searched shows, newest first, about 90 a day;
 - the quota day follows YouTube's reset at midnight Pacific time.
 
+### REST API (`api/`)
+
+FastAPI app with interactive docs at `/docs`. Start it with
+`uv run python -m setlist_finder serve --reload` and open <http://127.0.0.1:8000/docs>.
+
+| Endpoint | Returns | Uses YouTube quota? |
+|---|---|---|
+| `GET /api/songs` | every song played live, with play count and rarity weight | no |
+| `GET /api/match?song_ids=12&song_ids=40` | shows ranked by match, with cached videos | no |
+| `GET /api/shows/{id}` | one show's full setlist | no |
+| `GET /api/shows/{id}/videos` | videos of a show; searches YouTube the first time | once per show, ever |
+| `GET /api/health` | status and data counts | no |
+
+`/api/match` never calls YouTube. The videos endpoint searches a show only if it has
+never been searched, and caches the result forever, so the most the whole site can ever
+spend is one search per show. A per-show lock stops simultaneous requests from
+searching twice. The song index stays in memory (each match takes milliseconds)
+and reloads every 10 minutes to pick up new `ingest` runs.
+
 ## Setup
 
 You need [uv](https://docs.astral.sh/uv/) and Docker.
@@ -87,6 +106,7 @@ uv run python -m setlist_finder ingest -v   # fetch every Strokes setlist (~1 mi
 uv run python -m setlist_finder stats       # see what was loaded
 uv run python -m setlist_finder match "Eternal Summer" "Hard to Explain" --videos
 uv run python -m setlist_finder videos --limit 20   # find videos for 20 more shows
+uv run python -m setlist_finder serve --reload      # API + docs at http://127.0.0.1:8000/docs
 uv run pytest                 # run tests (offline, no API key needed)
 ```
 

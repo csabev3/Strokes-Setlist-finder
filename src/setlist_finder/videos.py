@@ -91,6 +91,28 @@ class VideoFinder:
         )
         return rank_for_songs(accepted, songs, limit)
 
+    def cached_many(self, setlist_ids: list[str]) -> dict[str, list[ShowVideo]]:
+        """Accepted videos for many shows in two queries (for a page of results).
+
+        Only shows that have been searched appear as keys; use rank_for_songs()
+        on each list to order it.
+        """
+        searched = set(
+            self.session.scalars(
+                select(VideoSearch.setlist_id).where(VideoSearch.setlist_id.in_(setlist_ids))
+            )
+        )
+        result: dict[str, list[ShowVideo]] = {sid: [] for sid in searched}
+        if searched:
+            rows = self.session.scalars(
+                select(ShowVideo)
+                .where(ShowVideo.setlist_id.in_(list(searched)), ShowVideo.score >= MIN_SCORE)
+                .options(selectinload(ShowVideo.video))
+            )
+            for row in rows:
+                result[row.setlist_id].append(row)
+        return result
+
     # ---- calling YouTube (costs quota) ------------------------------------
 
     def search_show(self, setlist: Setlist) -> list[ShowVideo]:

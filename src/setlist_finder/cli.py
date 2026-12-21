@@ -6,6 +6,7 @@ uv run python -m setlist_finder stats     # quick look at what's in the DB
 uv run python -m setlist_finder match "Eternal Summer" "Hard to Explain" --videos
 uv run python -m setlist_finder videos --limit 90   # search YouTube for un-searched shows
 uv run python -m setlist_finder videos --rescore    # re-rank stored videos (free)
+uv run python -m setlist_finder serve --reload      # web API on http://127.0.0.1:8000
 """
 
 import argparse
@@ -158,6 +159,18 @@ def cmd_match(args: argparse.Namespace) -> None:
             print_videos(finder, s.id, m.matched, search=args.videos)
 
 
+def cmd_serve(args: argparse.Namespace) -> None:
+    import uvicorn  # imported here so other commands don't pay for it
+
+    uvicorn.run(
+        "setlist_finder.api.app:create_app",
+        factory=True,
+        host=args.host,
+        port=args.port,
+        reload=args.reload,
+    )
+
+
 def main() -> None:
     # Shared options, accepted after any subcommand (e.g. `ingest -v`).
     common = argparse.ArgumentParser(add_help=False)
@@ -195,6 +208,12 @@ def main() -> None:
     p.add_argument("--rescore", action="store_true", help="re-score stored videos, no API calls")
     p.add_argument("--artist-mbid", default=STROKES_MBID, help="MusicBrainz artist id")
     p.set_defaults(func=cmd_videos)
+
+    p = sub.add_parser("serve", parents=[common], help="run the web API")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--reload", action="store_true", help="restart on code changes (dev)")
+    p.set_defaults(func=cmd_serve)
 
     args = parser.parse_args()
     # Windows pipes default to cp1252, which garbles names like "São Paulo".

@@ -1,0 +1,161 @@
+from datetime import UTC, datetime
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from setlist_finder.api.app import IndexCache, create_app
+from setlist_finder.ingest import SetlistIngester
+from setlist_finder.models import Base
+from setlist_finder.quota import QuotaExceeded
+from setlist_finder.setlistfm import SetlistPage
+from setlist_finder.youtube.client import YouTubeVideo
+
+MBID = "f181961b-20f7-459e-89de-920ef03c7ed0"
+SF_SHOW = "63de4613"
+
+GOOD = YouTubeVideo(
+    id="good",
+    title="The Strokes - Golden Gate Park, San Francisco 08/12/2006 full show",
+    description="",
+    channel="fan",
+    published_at=datetime(2006, 8, 14, tzinfo=UTC),
+    duration_s=3000,
+)
+
+
+class FakeYouTube:
+    def __init__(self, videos=(), fail_with: Exception | None = None) -> None:
+        self._videos = list(videos)
+        self._fail_with = fail_with
+        self.searches = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        pass
+
+    def search(self, query, *, published_after, max_results=15):
+        if self._fail_with:
+            raise self._fail_with
+        self.searches += 1
+        return [v.id for v in self._videos]
+
+    def videos(self, ids):
+        return [v for v in self._videos if v.id in ids]
+
+
+@pytest.fixture
+def engine(page1):
+    # One shared in-memory DB across threads (TestClient runs the app in another thread).
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        SetlistIngester(session).ingest(SetlistPage.model_validate(page1).setlist)
+    return engine
+
+
+def make_client(engine, youtube=None) -> TestClient:
+    return TestClient(create_app(engine=engine, youtube_factory=lambda: youtube))
+
+
+def song_id(client: TestClient, name: str) -> int:
+    return next(s["id"] for s in client.get("/api/songs").json() if s["name"] == name)
+
+
+def test_health(engine):
+    body = make_client(engine).get("/api/health").json()
+    assert body["status"] == "ok"
+    assert body["shows"] == 1  # the fixture's second show has no songs yet
+    assert "setlist.fm" in body["data_source"]
+
+
+def test_songs_are_alphabetical_with_weights(engine):
+    songs = make_client(engine).get("/api/songs").json()
+    names = [s["name"] for s in songs]
+    assert names == sorted(names, key=str.casefold)
+    assert all(s["weight"] > 0 and s["play_count"] == 1 for s in songs)
+
+
+def test_match(engine):
+    client = make_client(engine)
+    body = client.get(
+        "/api/match", params={"song_ids": [song_id(client, "Hard to Explain")]}
+    ).json()
+
+    [result] = body["results"]
+    assert body["songs"][0]["name"] == "Hard to Explain"
+    assert result["show"]["id"] == SF_SHOW
+    assert result["show"]["city"] == "San Francisco"
+    assert result["show"]["setlist_url"].startswith("https://www.setlist.fm/")
+    assert result["coverage"] == 1.0
+    assert result["matched"] == ["Hard to Explain"]
+    assert result["videos_searched"] is False
+    assert result["videos"] == []
+
+
+@pytest.mark.parametrize(
+    "params",
+    [{}, {"song_ids": [999]}, {"song_ids": list(range(11))}, {"song_ids": [1], "limit": 0}],
+)
+def test_match_rejects_bad_input(engine, params):
+    assert make_client(engine).get("/api/match", params=params).status_code == 422
+
+
+def test_show_detail(engine):
+    body = make_client(engine).get(f"/api/shows/{SF_SHOW}").json()
+    assert body["venue"] == "Golden Gate Park"
+    assert [s["name"] for s in body["songs"]][:2] == ["Juicebox", "I\u2019ll Try Anything Once"]
+    assert body["songs"][-1]["encore"] and body["songs"][-1]["cover"]
+
+
+def test_unknown_show_is_404(engine):
+    client = make_client(engine)
+    assert client.get("/api/shows/nope").status_code == 404
+    assert client.get("/api/shows/nope/videos").status_code == 404
+
+
+def test_videos_search_once_then_cached_and_shown_in_match(engine):
+    youtube = FakeYouTube([GOOD])
+    client = make_client(engine, youtube)
+
+    first = client.get(f"/api/shows/{SF_SHOW}/videos").json()
+    second = client.get(f"/api/shows/{SF_SHOW}/videos").json()
+
+    assert first["searched"] and [v["id"] for v in first["videos"]] == ["good"]
+    assert second == first
+    assert youtube.searches == 1
+
+    match = client.get("/api/match", params={"song_ids": [song_id(client, "Juicebox")]}).json()
+    assert match["results"][0]["videos_searched"] is True
+    assert match["results"][0]["videos"][0]["url"].endswith("v=good")
+    assert match["results"][0]["videos"][0]["reasons"]
+
+
+def test_videos_when_youtube_not_configured(engine):
+    body = make_client(engine, youtube=None).get(f"/api/shows/{SF_SHOW}/videos").json()
+    assert body["searched"] is False
+    assert "configured" in body["note"]
+
+
+def test_videos_when_quota_used_up(engine):
+    youtube = FakeYouTube(fail_with=QuotaExceeded("used up"))
+    body = make_client(engine, youtube).get(f"/api/shows/{SF_SHOW}/videos").json()
+    assert body["searched"] is False
+    assert "quota" in body["note"]
+
+
+def test_index_cache_reloads_after_ttl(engine):
+    from sqlalchemy.orm import sessionmaker
+
+    now = [0.0]
+    cache = IndexCache(sessionmaker(engine), MBID, ttl_s=60, clock=lambda: now[0])
+    first = cache.get()
+    assert cache.get() is first
+    now[0] = 61
+    assert cache.get() is not first
