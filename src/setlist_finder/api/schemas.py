@@ -23,6 +23,7 @@ class VideoOut(BaseModel):
     published_at: datetime
     duration_s: int | None
     score: float = Field(description="How likely this is footage of the show, 0-1")
+    full_show: bool = Field(description="Looks like a recording of the whole set")
     reasons: list[str]
 
 

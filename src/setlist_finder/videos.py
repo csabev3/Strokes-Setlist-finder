@@ -19,7 +19,13 @@ from sqlalchemy.orm import Session, selectinload
 
 from setlist_finder.models import Setlist, SetlistSong, ShowVideo, Video, VideoSearch
 from setlist_finder.youtube.client import YouTubeClient, YouTubeVideo
-from setlist_finder.youtube.scoring import MIN_SCORE, ShowContext, normalize, score_video
+from setlist_finder.youtube.scoring import (
+    MIN_SCORE,
+    ShowContext,
+    looks_like_full_show,
+    normalize,
+    score_video,
+)
 
 log = logging.getLogger(__name__)
 
@@ -57,7 +63,11 @@ def _to_youtube_video(v: Video) -> YouTubeVideo:
 def rank_for_songs(
     videos: Iterable[ShowVideo], songs: Iterable[str] = (), limit: int = 3
 ) -> list[ShowVideo]:
-    """Best videos first, but clips whose title names one of `songs` go to the top.
+    """Order a show's videos for the songs a user picked (`songs` = picks it played).
+
+    - 2+ songs: a full-show recording first, since one video covers them all;
+      then clips that name one of the songs; then by score.
+    - 1 song: a clip of that song first; then full shows; then by score.
 
     Scores are stored per show; which songs a user picked is only known at query
     time, so this preference is applied here rather than baked into the score.
@@ -68,7 +78,14 @@ def rank_for_songs(
         title = f" {normalize(sv.video.title)} "
         return any(w in title for w in wanted)
 
-    return sorted(videos, key=lambda sv: (names_a_song(sv), sv.score), reverse=True)[:limit]
+    def full_show(sv: ShowVideo) -> bool:
+        return looks_like_full_show(sv.video.title, sv.video.duration_s)
+
+    if len(wanted) >= 2:
+        key = lambda sv: (full_show(sv), names_a_song(sv), sv.score)  # noqa: E731
+    else:
+        key = lambda sv: (names_a_song(sv), full_show(sv), sv.score)  # noqa: E731
+    return sorted(videos, key=key, reverse=True)[:limit]
 
 
 class VideoFinder:

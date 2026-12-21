@@ -135,6 +135,7 @@ def test_videos_search_once_then_cached_and_shown_in_match(engine):
     assert match["results"][0]["videos_searched"] is True
     assert match["results"][0]["videos"][0]["url"].endswith("v=good")
     assert match["results"][0]["videos"][0]["reasons"]
+    assert match["results"][0]["videos"][0]["full_show"] is True
 
 
 def test_videos_when_youtube_not_configured(engine):
@@ -159,3 +160,13 @@ def test_index_cache_reloads_after_ttl(engine):
     assert cache.get() is first
     now[0] = 61
     assert cache.get() is not first
+
+
+def test_serves_web_page(engine):
+    client = make_client(engine)
+    page = client.get("/")
+    assert page.status_code == 200
+    assert "Strokes Setlist Finder" in page.text
+    assert "setlist.fm" in page.text  # attribution required by setlist.fm's terms
+    assert client.get("/app.js").status_code == 200
+    assert client.get("/api/health").json()["status"] == "ok"  # API still wins over static

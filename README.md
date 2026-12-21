@@ -6,7 +6,7 @@ ranked by closeness, with a YouTube video of the show when one exists.
 setlist.fm shows one concert, or one song's stats, at a time. This project pulls
 every Strokes setlist into Postgres so you can query across all of them.
 
-> **Status:** data pipeline, matching, YouTube search and REST API done. Frontend is next.
+> **Status:** works end to end locally (pipeline, matching, videos, API, web page). Deploy is next.
 
 ## How it works
 
@@ -64,8 +64,9 @@ uploaded on or after the show date, then score every result
 - **Points against:** a nearby *different* date (another tour stop), a different year, Shorts.
 
 Each score keeps its reasons (e.g. `+0.35 exact date in title`), so the ranking
-is easy to inspect. When a clip's title names one of the songs you picked, it's
-shown first.
+is easy to inspect. When you pick 2+ songs, a full-show recording (30+ minutes, or "full
+show" in the title) is shown first, since it covers them all. With one song, a
+clip whose title names it comes first.
 
 **Quota:** YouTube gives 10,000 units a day and a search costs 100, so:
 - every search is cached in Postgres, including empty ones, so a show is never
@@ -94,6 +95,17 @@ spend is one search per show. A per-show lock stops simultaneous requests from
 searching twice. The song index stays in memory (each match takes milliseconds)
 and reloads every 10 minutes to pick up new `ingest` runs.
 
+### Web page (`web/`)
+
+Plain HTML/CSS/JS with no build step, served by FastAPI at `/`, styled as a retro
+desktop: each show is a "window" and each video a "media player". Pick songs with an
+autocomplete (arrow keys, Enter, Backspace). Results show the match, which of your
+songs were played, the full setlist, and the best video. The URL keeps your picks
+(`/?songs=12,40`), so a search can be shared. Video thumbnails only turn into
+YouTube players when clicked, which keeps the page light. Videos load
+automatically only for the top 3 un-searched results; the rest have a button,
+so one visit can't use up the YouTube quota.
+
 ## Setup
 
 You need [uv](https://docs.astral.sh/uv/) and Docker.
@@ -106,7 +118,7 @@ uv run python -m setlist_finder ingest -v   # fetch every Strokes setlist (~1 mi
 uv run python -m setlist_finder stats       # see what was loaded
 uv run python -m setlist_finder match "Eternal Summer" "Hard to Explain" --videos
 uv run python -m setlist_finder videos --limit 20   # find videos for 20 more shows
-uv run python -m setlist_finder serve --reload      # API + docs at http://127.0.0.1:8000/docs
+uv run python -m setlist_finder serve --reload      # site at http://127.0.0.1:8000, API docs at /docs
 uv run pytest                 # run tests (offline, no API key needed)
 ```
 

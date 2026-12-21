@@ -14,7 +14,7 @@ Points (max 1.0):
   -0.40  a *different* year in the title, and not the show's year
   +0.30  venue/city words found (title counts fully, description half)
   +0.15  uploaded within 14 days of the show (fans post fast)
-  +0.15  40+ minutes long (likely a full show)
+  +0.15  30+ minutes long (likely a full show)
   +0.10  title says "full show/concert/set"
   -0.20  under a minute (a Short)
 
@@ -30,6 +30,10 @@ from functools import lru_cache
 from setlist_finder.youtube.client import YouTubeVideo
 
 MIN_SCORE = 0.35
+
+# A video at least this long is treated as a full-show recording.
+FULL_SHOW_MIN_S = 30 * 60
+_FULL_SHOW_TITLE = re.compile(r"\bfull (?:show|concert|set|performance)\b")
 
 # Tour stops are days apart, so a title naming a nearby date that isn't the
 # show's is almost certainly a different show (e.g. Chile on the 20th vs Brazil on the 25th).
@@ -101,6 +105,13 @@ def other_nearby_date(text: str, event: date) -> date | None:
     return None
 
 
+def looks_like_full_show(title: str, duration_s: int | None) -> bool:
+    """Long enough to be a whole set, or says so in the title."""
+    if duration_s is not None and duration_s >= FULL_SHOW_MIN_S:
+        return True
+    return bool(_FULL_SHOW_TITLE.search(normalize(title)))
+
+
 def place_tokens(show: ShowContext) -> set[str]:
     words = normalize(f"{show.venue or ''} {show.city or ''}").split()
     return {w for w in words if len(w) > 2 and w not in _STOPWORDS}
@@ -155,11 +166,11 @@ def score_video(video: YouTubeVideo, show: ShowContext) -> VideoScore:
 
     # Length
     if video.duration_s is not None:
-        if video.duration_s >= 40 * 60:
+        if video.duration_s >= FULL_SHOW_MIN_S:
             add(0.15, f"{video.duration_s // 60} min long")
         elif video.duration_s < 60:
             add(-0.20, "under a minute")
-    if re.search(r"\bfull (?:show|concert|set|performance)\b", title):
+    if _FULL_SHOW_TITLE.search(title):
         add(0.10, "title says full show")
 
     return VideoScore(round(min(score, 1.0), 3), tuple(reasons))

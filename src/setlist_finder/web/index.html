@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Strokes Setlist Finder</title>
+    <meta
+      name="description"
+      content="Pick Strokes songs and find the concerts whose setlists match them best, with video."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=VT323&display=swap"
+    />
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <main class="desktop">
+      <section class="window window--hero" aria-labelledby="title">
+        <div class="titlebar titlebar--accent">
+          <span class="titlebar__name">setlist_finder.exe</span>
+          <span class="titlebar__controls" aria-hidden="true"><i>_</i><i>□</i><i>✕</i></span>
+        </div>
+        <div class="window__body">
+          <h1 id="title" class="hero-title">Strokes<br />Setlist Finder<span class="cursor" aria-hidden="true"></span></h1>
+          <p class="tagline">Pick the songs you love. Find the shows that played them.</p>
+
+          <div class="terminal">
+            <label for="song-input" class="terminal__label">C:\STROKES\SONGS&gt;</label>
+            <div class="combo">
+              <ul id="picked" class="chips" aria-label="Picked songs"></ul>
+              <input
+                id="song-input"
+                type="text"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-controls="suggestions"
+                aria-expanded="false"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="type a song, e.g. reptilia"
+              />
+              <ul id="suggestions" role="listbox" hidden></ul>
+            </div>
+          </div>
+          <p class="hint">
+            Up to 10 songs · rare songs count for more · only songs played live are listed
+          </p>
+        </div>
+      </section>
+
+      <section id="status" class="status" aria-live="polite"></section>
+      <ol id="results" class="results"></ol>
+
+      <footer class="site-footer">
+        <p>
+          Setlist data from
+          <a href="https://www.setlist.fm" target="_blank" rel="noopener">setlist.fm</a>; each
+          show links to its source setlist. Videos from YouTube.
+        </p>
+        <p>A fan project, not affiliated with The Strokes.</p>
+      </footer>
+    </main>
+  </body>
+</html>

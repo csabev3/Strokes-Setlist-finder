@@ -28,19 +28,19 @@ class FakeYouTube:
         return [v for v in self._videos if v.id in ids]
 
 
-def yt(id_: str, title: str, days_after: int = 2) -> YouTubeVideo:
+def yt(id_: str, title: str, days_after: int = 2, duration_s: int = 3000) -> YouTubeVideo:
     return YouTubeVideo(
         id=id_,
         title=title,
         description="",
         channel="fan",
         published_at=datetime(2006, 8, 12 + days_after, tzinfo=UTC),
-        duration_s=3000,
+        duration_s=duration_s,
     )
 
 
 GOOD = yt("good", "The Strokes - Golden Gate Park, San Francisco 08/12/2006 full show")
-MEH = yt("meh", "The Strokes Juicebox 2006")
+MEH = yt("meh", "The Strokes Juicebox San Francisco 2006", duration_s=240)  # one-song clip
 BAD = yt("bad", "The Strokes live 2011")
 
 
@@ -108,3 +108,10 @@ def test_clips_of_picked_songs_come_first(loaded):
     assert [sv.video_id for sv in finder.find(SF_SHOW)] == ["good", "meh"]
     # "meh" is a Juicebox clip; if the user picked Juicebox, show it first.
     assert [sv.video_id for sv in finder.find(SF_SHOW, songs=["Juicebox"])] == ["meh", "good"]
+
+
+def test_full_show_comes_first_when_several_songs_picked(loaded):
+    finder = VideoFinder(loaded, FakeYouTube([GOOD, MEH]))
+    # One song: the Juicebox clip wins. Two songs: the full show covers both.
+    assert finder.find(SF_SHOW, songs=["Juicebox"])[0].video_id == "meh"
+    assert finder.find(SF_SHOW, songs=["Juicebox", "Hard to Explain"])[0].video_id == "good"

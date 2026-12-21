@@ -17,10 +17,12 @@ import time
 from collections import defaultdict
 from collections.abc import Callable, Iterator
 from contextlib import asynccontextmanager
+from pathlib import Path as FilePath
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, selectinload, sessionmaker
@@ -44,7 +46,9 @@ from setlist_finder.models import Setlist, SetlistSong, ShowVideo
 from setlist_finder.quota import DailyQuota, QuotaExceeded
 from setlist_finder.videos import VideoFinder, rank_for_songs
 from setlist_finder.youtube.client import YouTubeClient, YouTubeError
+from setlist_finder.youtube.scoring import looks_like_full_show
 
+WEB_DIR = FilePath(__file__).parent.parent / "web"  # index.html, app.js, style.css
 MAX_PICKS = 10
 VIDEOS_PER_SHOW = 3
 
@@ -111,6 +115,7 @@ def video_out(sv: ShowVideo) -> VideoOut:
         published_at=v.published_at,
         duration_s=v.duration_s,
         score=sv.score,
+        full_show=looks_like_full_show(v.title, v.duration_s),
         reasons=sv.reasons.splitlines(),
     )
 
@@ -290,5 +295,8 @@ def create_app(
                     return respond(None, "Today's YouTube search quota is used up; try tomorrow.")
                 except YouTubeError as exc:
                     raise HTTPException(502, f"YouTube search failed: {exc}") from exc
+
+    # The web page. Mounted last so the /api routes above take priority.
+    app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
 
     return app
