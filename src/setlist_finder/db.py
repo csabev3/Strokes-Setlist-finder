@@ -18,6 +18,10 @@ _LIBPQ_ONLY_PARAMS = ("sslmode", "channel_binding")
 
 def make_engine(url: str | None = None) -> Engine:
     parsed = make_url(url or get_settings().database_url)
+    if parsed.drivername in ("postgres", "postgresql"):
+        # Plain URLs (as Neon and most hosts give them) would make SQLAlchemy
+        # look for psycopg2; we use the pure-Python pg8000 driver instead.
+        parsed = parsed.set(drivername="postgresql+pg8000")
     connect_args: dict = {}
     if parsed.drivername == "postgresql+pg8000":
         if parsed.query.get("sslmode", "disable") != "disable":

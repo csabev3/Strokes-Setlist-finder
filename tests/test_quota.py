@@ -74,3 +74,8 @@ def test_neon_style_url_gets_ssl_for_pg8000():
     )
     assert "sslmode" not in str(engine.url)
     assert "channel_binding" not in str(engine.url)
+
+
+def test_plain_postgresql_url_uses_pg8000():
+    engine = make_engine("postgresql://u:p@ep-x.neon.tech/db?sslmode=require")
+    assert engine.url.drivername == "postgresql+pg8000"
