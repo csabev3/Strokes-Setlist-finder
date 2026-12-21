@@ -1,0 +1,172 @@
+"""Rank concerts by how well their setlists match a set of chosen songs.
+
+Scoring
+-------
+Each song gets a rarity weight (smoothed IDF, as used in search engines):
+
+    weight(song) = ln((1 + N) / (1 + shows_that_played_it)) + 1
+
+so a staple like "Someday" (played at ~75% of shows) is worth ~1.3, while a
+song played at a handful of shows is worth ~5. Matching a rare song matters more.
+
+For picked songs Q and a show's songs S:
+
+    coverage = weight(Q ∩ S) / weight(Q)       # share of your picks it played
+    jaccard  = weight(Q ∩ S) / weight(Q ∪ S)   # how much of the show is your picks
+
+Shows are ranked by coverage, then jaccard, then most recent. Coverage comes
+first because the question is "which shows played my songs"; plain Jaccard
+would rank a 5-song TV spot with one pick near a full concert with all of them.
+
+The whole catalogue is small (hundreds of shows), so it's loaded into memory
+once as a `SetlistIndex` and scored in Python: fast, and easy to test.
+"""
+
+import difflib
+import math
+from collections import Counter
+from dataclasses import dataclass
+from datetime import date
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from setlist_finder.ingest import normalize_song_name
+from setlist_finder.models import Setlist, Song
+
+
+@dataclass(frozen=True)
+class Show:
+    id: str
+    event_date: date
+    url: str
+    song_ids: frozenset[int]  # songs played live (intro tapes excluded)
+    venue: str | None = None
+    city: str | None = None
+    country: str | None = None
+    tour: str | None = None
+
+
+@dataclass(frozen=True)
+class SongInfo:
+    id: int
+    name: str
+    play_count: int  # number of shows it was played at
+    weight: float
+
+
+@dataclass(frozen=True)
+class Match:
+    show: Show
+    coverage: float
+    jaccard: float
+    matched: tuple[str, ...]
+    missing: tuple[str, ...]
+
+
+class UnknownSongError(ValueError):
+    def __init__(self, name: str, suggestions: list[str]) -> None:
+        hint = f" Did you mean: {', '.join(suggestions)}?" if suggestions else ""
+        super().__init__(f"No song called {name!r}.{hint}")
+        self.name = name
+        self.suggestions = suggestions
+
+
+class SetlistIndex:
+    def __init__(self, shows: list[Show], song_names: dict[int, str]) -> None:
+        self.shows = [s for s in shows if s.song_ids]  # skip empty/announced-only setlists
+        play_counts = Counter(song_id for show in self.shows for song_id in show.song_ids)
+        n = len(self.shows)
+        self.songs: dict[int, SongInfo] = {
+            song_id: SongInfo(
+                id=song_id,
+                name=song_names[song_id],
+                play_count=count,
+                weight=math.log((1 + n) / (1 + count)) + 1,
+            )
+            for song_id, count in play_counts.items()
+        }
+        self._by_normalized = {normalize_song_name(s.name): s.id for s in self.songs.values()}
+
+    # ---- loading ----------------------------------------------------------
+
+    @classmethod
+    def from_db(cls, session: Session, artist_mbid: str) -> "SetlistIndex":
+        setlists = session.scalars(
+            select(Setlist)
+            .where(Setlist.artist_mbid == artist_mbid)
+            .options(selectinload(Setlist.venue), selectinload(Setlist.songs))
+        ).all()
+        shows = [
+            Show(
+                id=s.id,
+                event_date=s.event_date,
+                url=s.url,
+                song_ids=frozenset(ss.song_id for ss in s.songs if not ss.is_tape),
+                venue=s.venue.name if s.venue else None,
+                city=s.venue.city if s.venue else None,
+                country=s.venue.country if s.venue else None,
+                tour=s.tour_name,
+            )
+            for s in setlists
+        ]
+        song_names = dict(
+            session.execute(select(Song.id, Song.name).where(Song.artist_mbid == artist_mbid)).all()
+        )
+        return cls(shows, song_names)
+
+    # ---- queries ----------------------------------------------------------
+
+    def resolve(self, names: list[str]) -> list[int]:
+        """Turn song names typed by a user into song ids (case/quote-insensitive)."""
+        ids = []
+        for name in names:
+            song_id = self._by_normalized.get(normalize_song_name(name))
+            if song_id is None:
+                close = difflib.get_close_matches(
+                    normalize_song_name(name), self._by_normalized, n=3, cutoff=0.6
+                )
+                raise UnknownSongError(
+                    name, [self.songs[self._by_normalized[c]].name for c in close]
+                )
+            ids.append(song_id)
+        return ids
+
+    def match(self, song_ids: list[int], limit: int = 10) -> list[Match]:
+        """Top `limit` shows that played at least one of the songs, best first."""
+        query = frozenset(song_ids)
+        unknown = query - self.songs.keys()
+        if unknown:
+            raise ValueError(f"Unknown song ids: {sorted(unknown)}")
+        if not query:
+            return []
+
+        query_weight = self._weight(query)
+        matches = []
+        for show in self.shows:
+            shared = query & show.song_ids
+            if not shared:
+                continue
+            shared_weight = self._weight(shared)
+            matches.append(
+                Match(
+                    show=show,
+                    coverage=shared_weight / query_weight,
+                    jaccard=shared_weight / self._weight(query | show.song_ids),
+                    matched=self._names(shared),
+                    missing=self._names(query - shared),
+                )
+            )
+        matches.sort(key=lambda m: (m.coverage, m.jaccard, m.show.event_date), reverse=True)
+        return matches[:limit]
+
+    # ---- helpers ----------------------------------------------------------
+
+    def _weight(self, song_ids: frozenset[int]) -> float:
+        return sum(self.songs[i].weight for i in song_ids)
+
+    def _names(self, song_ids: frozenset[int]) -> tuple[str, ...]:
+        # Rarest first: those are the interesting ones to show a user.
+        return tuple(
+            self.songs[i].name for i in sorted(song_ids, key=lambda i: -self.songs[i].weight)
+        )

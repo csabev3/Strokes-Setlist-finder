@@ -1,0 +1,93 @@
+from datetime import date
+
+import pytest
+
+from setlist_finder.ingest import SetlistIngester
+from setlist_finder.matching import SetlistIndex, Show, UnknownSongError
+from setlist_finder.setlistfm import SetlistPage
+
+# Song ids: 1 = common staple, 2 = mid, 3 = rare, 4/5 = filler
+NAMES = {1: "Someday", 2: "Hard to Explain", 3: "Slow Animals", 4: "Juicebox", 5: "Reptilia"}
+
+
+def show(id_: str, songs: set[int], day: int = 1) -> Show:
+    return Show(id=id_, event_date=date(2020, 1, day), url=f"u/{id_}", song_ids=frozenset(songs))
+
+
+@pytest.fixture
+def index() -> SetlistIndex:
+    return SetlistIndex(
+        [
+            show("full", {1, 2, 3, 4, 5}),  # all three picks, plus filler
+            show("short", {2, 3}, day=2),  # two picks, missing the staple
+            show("staples", {1, 2, 4, 5}, day=3),  # misses the rare one
+            show("only-common", {1, 4}, day=4),
+            show("nothing", {4, 5}, day=5),
+            show("empty", set(), day=6),  # announced, no setlist yet
+            show("filler1", {1, 4, 5}, day=7),
+            show("filler2", {1, 2, 5}, day=8),
+        ],
+        NAMES,
+    )
+
+
+def test_rare_songs_weigh_more(index):
+    assert index.songs[3].weight > index.songs[2].weight > index.songs[1].weight
+
+
+def test_empty_setlists_are_ignored(index):
+    assert "empty" not in {s.id for s in index.shows}
+
+
+def test_ranks_by_coverage_then_jaccard(index):
+    results = index.match([1, 2, 3])
+    ids = [m.show.id for m in results]
+
+    assert ids[0] == "full"
+    assert results[0].coverage == pytest.approx(1.0)
+    # Missing the rare song hurts more than missing the staple:
+    assert ids.index("short") < ids.index("staples")
+    assert "nothing" not in ids  # no overlap at all
+
+
+def test_jaccard_breaks_ties_in_favour_of_focused_sets():
+    idx = SetlistIndex(
+        [show("long", {1, 2, 3, 4}), show("tight", {1, 2}, day=2), show("x", {3, 4}, day=3)],
+        {1: "a", 2: "b", 3: "c", 4: "d"},
+    )
+    results = idx.match([1, 2])
+    assert [m.show.id for m in results[:2]] == ["tight", "long"]
+    assert results[0].coverage == results[1].coverage == pytest.approx(1.0)
+
+
+def test_reports_matched_and_missing_rarest_first(index):
+    result = next(m for m in index.match([1, 2, 3]) if m.show.id == "staples")
+    assert result.matched == ("Hard to Explain", "Someday")
+    assert result.missing == ("Slow Animals",)
+
+
+def test_limit(index):
+    assert len(index.match([1], limit=2)) == 2
+
+
+def test_resolve_ignores_case_and_curly_quotes(index):
+    assert index.resolve(["slow animals", "HARD TO EXPLAIN"]) == [3, 2]
+
+
+def test_resolve_suggests_close_names(index):
+    with pytest.raises(UnknownSongError) as err:
+        index.resolve(["Slow Animal"])
+    assert err.value.suggestions == ["Slow Animals"]
+
+
+def test_from_db_skips_tapes(session, page1):
+    page1["setlist"][0]["sets"]["set"][0]["song"][0]["tape"] = True  # Juicebox from tape
+    SetlistIngester(session).ingest(SetlistPage.model_validate(page1).setlist)
+
+    idx = SetlistIndex.from_db(session, page1["setlist"][0]["artist"]["mbid"])
+
+    assert len(idx.shows) == 1  # second fixture show has no songs yet
+    assert idx.shows[0].city == "San Francisco"
+    assert "Juicebox" not in {s.name for s in idx.songs.values()}
+    [m] = idx.match(idx.resolve(["I'll try anything once"]))
+    assert m.coverage == 1.0

@@ -3,10 +3,12 @@
 uv run python -m setlist_finder init-db   # create tables
 uv run python -m setlist_finder ingest    # fetch all Strokes setlists into the DB
 uv run python -m setlist_finder stats     # quick look at what's in the DB
+uv run python -m setlist_finder match "Slow Animals" "Hard to Explain"
 """
 
 import argparse
 import logging
+import sys
 
 from sqlalchemy import func, select
 
@@ -14,6 +16,7 @@ from setlist_finder import STROKES_MBID
 from setlist_finder.config import get_settings
 from setlist_finder.db import init_db, make_engine, session_scope
 from setlist_finder.ingest import SetlistIngester
+from setlist_finder.matching import SetlistIndex, UnknownSongError
 from setlist_finder.models import Setlist, SetlistSong, Song
 from setlist_finder.quota import DailyQuota, QuotaExceeded
 from setlist_finder.setlistfm import SetlistFmClient
@@ -70,6 +73,31 @@ def cmd_stats(args: argparse.Namespace) -> None:
             print(f"  {count:5d}  {name}")
 
 
+def cmd_match(args: argparse.Namespace) -> None:
+    with session_scope(make_engine()) as session:
+        index = SetlistIndex.from_db(session, args.artist_mbid)
+    try:
+        song_ids = index.resolve(args.songs)
+    except UnknownSongError as exc:
+        raise SystemExit(str(exc)) from exc
+
+    print("Song weights (rarer = higher):")
+    for song_id in song_ids:
+        song = index.songs[song_id]
+        print(f"  {song.weight:4.2f}  {song.name}  (played at {song.play_count} shows)")
+    print()
+
+    for rank, m in enumerate(index.match(song_ids, limit=args.limit), start=1):
+        s = m.show
+        where = ", ".join(x for x in (s.venue, s.city, s.country) if x)
+        print(f"{rank:2d}. {s.event_date}  {where}")
+        print(f"    coverage {m.coverage:4.0%}  jaccard {m.jaccard:.2f}  {len(s.song_ids)} songs")
+        print(f"    played:  {', '.join(m.matched)}")
+        if m.missing:
+            print(f"    missing: {', '.join(m.missing)}")
+        print(f"    {s.url}")
+
+
 def main() -> None:
     # Shared options, accepted after any subcommand (e.g. `ingest -v`).
     common = argparse.ArgumentParser(add_help=False)
@@ -91,7 +119,15 @@ def main() -> None:
     p.add_argument("--top", type=int, default=15)
     p.set_defaults(func=cmd_stats)
 
+    p = sub.add_parser("match", parents=[common], help="find shows that best match some songs")
+    p.add_argument("songs", nargs="+", help='song names, e.g. "Slow Animals"')
+    p.add_argument("--limit", type=int, default=10)
+    p.add_argument("--artist-mbid", default=STROKES_MBID, help="MusicBrainz artist id")
+    p.set_defaults(func=cmd_match)
+
     args = parser.parse_args()
+    # Windows pipes default to cp1252, which garbles names like "São Paulo".
+    sys.stdout.reconfigure(encoding="utf-8")
     logging.basicConfig(
         level=logging.INFO if args.verbose else logging.WARNING,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",

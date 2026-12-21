@@ -6,7 +6,7 @@ ranked by closeness, with a YouTube video of the show when one exists.
 setlist.fm shows one concert, or one song's stats, at a time. This project pulls
 every Strokes setlist into Postgres so you can query across all of them.
 
-> **Status:** data pipeline done. Matching, YouTube search, API and frontend are next.
+> **Status:** data pipeline and matching done. YouTube search, API and frontend are next.
 
 ## How it works
 
@@ -33,6 +33,25 @@ setlist.fm API ──► SetlistFmClient ──► SetlistIngester ──► Pos
   | `setlists`      | concert                                                |
   | `setlist_songs` | song played at a concert (position, encore, tape, cover) |
 
+### Matching (`matching.py`)
+
+Each song gets a rarity weight, `ln((1 + N) / (1 + plays)) + 1` (smoothed IDF),
+so a staple like "Hard to Explain" (~550 shows) is worth ~1.2 and a rarity like
+"Eternal Summer" (11 shows) ~5. Shows are ranked by:
+
+1. **Coverage:** weighted share of your picked songs the show played.
+2. **Weighted Jaccard** (tie-breaker): how much of the show is your picks.
+
+Coverage comes first, so a full concert with all your songs beats a short TV
+spot with one. Intro tapes don't count.
+
+```
+$ uv run python -m setlist_finder match "Eternal Summer" "Ode to the Mets" "Hard to Explain"
+ 1. 2022-03-25  Autódromo de Interlagos, São Paulo, Brazil
+    coverage 100%  jaccard 0.26  15 songs
+    played:  Eternal Summer, Ode to the Mets, Hard to Explain
+```
+
 ## Setup
 
 You need [uv](https://docs.astral.sh/uv/) and Docker.
@@ -43,6 +62,7 @@ docker compose up -d          # start local Postgres
 uv sync                       # install dependencies
 uv run python -m setlist_finder ingest -v   # fetch every Strokes setlist (~1 min)
 uv run python -m setlist_finder stats       # see what was loaded
+uv run python -m setlist_finder match "Eternal Summer" "Hard to Explain"
 uv run pytest                 # run tests (offline, no API key needed)
 ```
 
