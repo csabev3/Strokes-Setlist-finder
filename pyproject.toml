@@ -10,6 +10,7 @@ dependencies = [
     "pydantic-settings>=2.4",
     "sqlalchemy>=2.0.36",
     "pg8000>=1.31",
+    "tzdata>=2024.1",  # time zone data; Windows has none built in
 ]
 
 [project.scripts]

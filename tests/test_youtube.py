@@ -1,0 +1,172 @@
+from datetime import UTC, date, datetime
+
+import httpx
+import pytest
+
+from setlist_finder.quota import QuotaExceeded
+from setlist_finder.youtube.client import YouTubeClient, YouTubeError, YouTubeVideo, parse_duration
+from setlist_finder.youtube.scoring import (
+    MIN_SCORE,
+    ShowContext,
+    date_patterns,
+    normalize,
+    score_video,
+)
+
+SHOW = ShowContext(date(2022, 3, 25), "Autódromo de Interlagos", "São Paulo")
+
+
+def video(title: str, **kw) -> YouTubeVideo:
+    defaults = dict(
+        id="abc",
+        title=title,
+        description="",
+        channel="some fan",
+        published_at=datetime(2022, 3, 27, tzinfo=UTC),
+        duration_s=300,
+    )
+    return YouTubeVideo(**(defaults | kw))
+
+
+# ---- client -----------------------------------------------------------------
+
+
+def make_client(handler) -> YouTubeClient:
+    return YouTubeClient("secret-key", transport=httpx.MockTransport(handler))
+
+
+def test_parse_duration():
+    assert parse_duration("PT1H2M3S") == 3723
+    assert parse_duration("PT4M") == 240
+    assert parse_duration("P0D") is None  # live stream
+    assert parse_duration("garbage") is None
+
+
+def test_search_sends_key_in_header_not_url():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"items": [{"id": {"videoId": "v1"}}]})
+
+    ids = make_client(handler).search("the strokes", published_after=date(2022, 3, 25))
+
+    assert ids == ["v1"]
+    assert seen[0].headers["X-Goog-Api-Key"] == "secret-key"
+    assert "secret-key" not in str(seen[0].url)
+    assert seen[0].url.params["publishedAfter"] == "2022-03-25T00:00:00Z"
+
+
+def test_videos_parses_details():
+    item = {
+        "id": "v1",
+        "snippet": {
+            "title": "The Strokes live",
+            "description": "d",
+            "channelTitle": "c",
+            "publishedAt": "2022-03-26T03:00:00Z",
+        },
+        "contentDetails": {"duration": "PT1H30M"},
+    }
+    [v] = make_client(lambda _: httpx.Response(200, json={"items": [item]})).videos(["v1"])
+    assert v.duration_s == 5400
+    assert v.published_at == datetime(2022, 3, 26, 3, tzinfo=UTC)
+    assert v.url == "https://www.youtube.com/watch?v=v1"
+
+
+def test_quota_error_is_quota_exceeded():
+    body = {"error": {"message": "quota", "errors": [{"reason": "quotaExceeded"}]}}
+    client = make_client(lambda _: httpx.Response(403, json=body))
+    with pytest.raises(QuotaExceeded):
+        client.search("x", published_after=date(2022, 1, 1))
+
+
+def test_other_errors_are_clear():
+    body = {"error": {"message": "API key not valid", "errors": [{"reason": "badRequest"}]}}
+    client = make_client(lambda _: httpx.Response(400, json=body))
+    with pytest.raises(YouTubeError, match="API key not valid"):
+        client.search("x", published_after=date(2022, 1, 1))
+
+
+# ---- scoring ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "2022-03-25",
+        "25/03/2022",
+        "25.3.22",
+        "03/25/2022",
+        "March 25th",
+        "25 Mar",
+        "25th of March 2022",
+    ],
+)
+def test_date_patterns_match_common_formats(text):
+    assert any(p.search(normalize(text)) for p in date_patterns(date(2022, 3, 25)))
+
+
+@pytest.mark.parametrize("text", ["2022-03-26", "25/04/2022", "March 2", "125 march"])
+def test_date_patterns_reject_other_dates(text):
+    assert not any(p.search(normalize(text)) for p in date_patterns(date(2022, 3, 25)))
+
+
+def test_full_show_with_date_and_place_scores_high():
+    result = score_video(
+        video("The Strokes - Full Show - Interlagos, São Paulo 25/03/2022", duration_s=4800),
+        SHOW,
+    )
+    assert result.score > 0.9  # 3 of 4 place words: "autodromo" is missing
+    assert result.accepted
+
+
+def test_fan_clip_with_year_and_city_is_accepted():
+    result = score_video(video("The Strokes - Reptilia (São Paulo 2022)"), SHOW)
+    assert result.accepted
+
+
+def test_requires_strokes():
+    result = score_video(video("Lollapalooza Brasil 25/03/2022 Interlagos"), SHOW)
+    assert result.score == 0
+    assert not result.accepted
+
+
+def test_official_channel_counts_as_strokes():
+    result = score_video(video("Live in São Paulo 25/03/2022", channel="The Strokes"), SHOW)
+    assert result.accepted
+
+
+def test_uploaded_before_show_is_rejected():
+    early = video("The Strokes São Paulo 2022", published_at=datetime(2022, 3, 1, tzinfo=UTC))
+    assert score_video(early, SHOW).score == 0
+
+
+def test_wrong_year_is_penalised():
+    right = score_video(video("The Strokes São Paulo 2022"), SHOW)
+    wrong = score_video(video("The Strokes São Paulo 2017"), SHOW)
+    assert wrong.score < right.score
+    assert not wrong.accepted
+
+
+def test_shorts_are_penalised():
+    long = score_video(video("The Strokes São Paulo 2022"), SHOW)
+    short = score_video(video("The Strokes São Paulo 2022", duration_s=30), SHOW)
+    assert short.score < long.score
+
+
+def test_reasons_explain_the_score():
+    result = score_video(video("The Strokes São Paulo 2022"), SHOW)
+    assert any("year" in r for r in result.reasons)
+    assert any("paulo" in r for r in result.reasons)
+    assert MIN_SCORE > 0
+
+
+def test_other_tour_stop_is_rejected():
+    # Real case: Lollapalooza Chile (Mar 20) came up when searching for Brazil (Mar 25).
+    chile = video(
+        "The Strokes - Lollapalooza Chile, Santiago, CL (Mar 20, 2022) HDTV", duration_s=4800
+    )
+    result = score_video(chile, SHOW)
+    assert not result.accepted
+    assert any("different date" in r for r in result.reasons)

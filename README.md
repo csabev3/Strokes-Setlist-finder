@@ -6,7 +6,7 @@ ranked by closeness, with a YouTube video of the show when one exists.
 setlist.fm shows one concert, or one song's stats, at a time. This project pulls
 every Strokes setlist into Postgres so you can query across all of them.
 
-> **Status:** data pipeline and matching done. YouTube search, API and frontend are next.
+> **Status:** data pipeline, matching and YouTube search done. API and frontend are next.
 
 ## How it works
 
@@ -52,17 +52,41 @@ $ uv run python -m setlist_finder match "Eternal Summer" "Ode to the Mets" "Hard
     played:  Eternal Summer, Ode to the Mets, Hard to Explain
 ```
 
+### YouTube videos (`youtube/`, `videos.py`)
+
+For each show we search YouTube for `"The Strokes <venue> <city> <year>"`,
+uploaded on or after the show date, then score every result
+([`youtube/scoring.py`](src/setlist_finder/youtube/scoring.py)):
+
+- **Required:** "strokes" in the title or channel, uploaded after the show.
+- **Points for:** the exact date in the title (in any common format: `25/03/2022`,
+  `Mar 25`, `8/6-2022`, …), venue/city words, upload within 2 weeks, full-show length.
+- **Points against:** a nearby *different* date (another tour stop), a different year, Shorts.
+
+Each score keeps its reasons (e.g. `+0.35 exact date in title`), so the ranking
+is easy to inspect. When a clip's title names one of the songs you picked, it's
+shown first.
+
+**Quota:** YouTube gives 10,000 units a day and a search costs 100, so:
+- every search is cached in Postgres, including empty ones, so a show is never
+  searched twice;
+- raw video details are stored, so `videos --rescore` re-ranks everything after
+  a scoring change without using any quota;
+- `videos --limit 90` backfills un-searched shows, newest first, about 90 a day;
+- the quota day follows YouTube's reset at midnight Pacific time.
+
 ## Setup
 
 You need [uv](https://docs.astral.sh/uv/) and Docker.
 
 ```bash
-cp .env.example .env          # then paste your SETLISTFM_API_KEY into .env
+cp .env.example .env          # then paste your API keys into .env
 docker compose up -d          # start local Postgres
 uv sync                       # install dependencies
 uv run python -m setlist_finder ingest -v   # fetch every Strokes setlist (~1 min)
 uv run python -m setlist_finder stats       # see what was loaded
-uv run python -m setlist_finder match "Eternal Summer" "Hard to Explain"
+uv run python -m setlist_finder match "Eternal Summer" "Hard to Explain" --videos
+uv run python -m setlist_finder videos --limit 20   # find videos for 20 more shows
 uv run pytest                 # run tests (offline, no API key needed)
 ```
 
@@ -72,4 +96,5 @@ Get a free setlist.fm API key at <https://www.setlist.fm/settings/api>.
 
 Setlist data comes from [setlist.fm](https://www.setlist.fm), used under their
 [API terms](https://www.setlist.fm/help/terms) for non-commercial purposes.
-Every concert links back to its setlist.fm page.
+Every concert links back to its setlist.fm page. Videos are found with the
+[YouTube Data API](https://developers.google.com/youtube/v3) and link to YouTube.

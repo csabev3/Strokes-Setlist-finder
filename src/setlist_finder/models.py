@@ -2,6 +2,8 @@
 
     artists 1--* setlists *--1 venues
     setlists 1--* setlist_songs *--1 songs
+    setlists 1--* show_videos *--1 videos      (YouTube candidates, scored)
+    setlists 1--1 video_searches               (so we never re-search by accident)
 
 Songs are stored once per artist and referenced by each performance, so
 "which shows played song X" is a simple join and song frequency is a GROUP BY.
@@ -17,6 +19,7 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     String,
+    Text,
     UniqueConstraint,
     func,
 )
@@ -107,3 +110,53 @@ class SetlistSong(Base):
 
     setlist: Mapped[Setlist] = relationship(back_populates="songs")
     song: Mapped[Song] = relationship()
+
+
+class Video(Base):
+    """A YouTube video as returned by the API, stored raw so it can be re-scored for free."""
+
+    __tablename__ = "videos"
+
+    id: Mapped[str] = mapped_column(String(16), primary_key=True)  # YouTube video id
+    title: Mapped[str] = mapped_column(String(512))
+    description: Mapped[str] = mapped_column(Text, default="")
+    channel: Mapped[str] = mapped_column(String(255), default="")
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    duration_s: Mapped[int | None] = mapped_column(Integer)
+    fetched_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    @property
+    def url(self) -> str:
+        return f"https://www.youtube.com/watch?v={self.id}"
+
+
+class VideoSearch(Base):
+    """Records that we searched YouTube for a show (even if nothing was found)."""
+
+    __tablename__ = "video_searches"
+
+    setlist_id: Mapped[str] = mapped_column(
+        ForeignKey("setlists.id", ondelete="CASCADE"), primary_key=True
+    )
+    query: Mapped[str] = mapped_column(String(512))
+    result_count: Mapped[int] = mapped_column(Integer)
+    searched_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class ShowVideo(Base):
+    """A candidate video for a show, with its match score and the reasons for it."""
+
+    __tablename__ = "show_videos"
+
+    setlist_id: Mapped[str] = mapped_column(
+        ForeignKey("setlists.id", ondelete="CASCADE"), primary_key=True
+    )
+    video_id: Mapped[str] = mapped_column(ForeignKey("videos.id"), primary_key=True)
+    score: Mapped[float] = mapped_column(Float, index=True)
+    reasons: Mapped[str] = mapped_column(Text, default="")  # one reason per line
+
+    video: Mapped[Video] = relationship()

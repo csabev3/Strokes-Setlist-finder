@@ -3,12 +3,16 @@
 uv run python -m setlist_finder init-db   # create tables
 uv run python -m setlist_finder ingest    # fetch all Strokes setlists into the DB
 uv run python -m setlist_finder stats     # quick look at what's in the DB
-uv run python -m setlist_finder match "Slow Animals" "Hard to Explain"
+uv run python -m setlist_finder match "Eternal Summer" "Hard to Explain" --videos
+uv run python -m setlist_finder videos --limit 90   # search YouTube for un-searched shows
+uv run python -m setlist_finder videos --rescore    # re-rank stored videos (free)
 """
 
 import argparse
 import logging
 import sys
+from contextlib import nullcontext
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 
@@ -20,6 +24,8 @@ from setlist_finder.matching import SetlistIndex, UnknownSongError
 from setlist_finder.models import Setlist, SetlistSong, Song
 from setlist_finder.quota import DailyQuota, QuotaExceeded
 from setlist_finder.setlistfm import SetlistFmClient
+from setlist_finder.videos import VideoFinder
+from setlist_finder.youtube.client import YouTubeClient
 
 
 def cmd_init_db(_: argparse.Namespace) -> None:
@@ -73,8 +79,54 @@ def cmd_stats(args: argparse.Namespace) -> None:
             print(f"  {count:5d}  {name}")
 
 
+def make_youtube_client(engine) -> YouTubeClient:
+    settings = get_settings()
+    quota = DailyQuota(
+        engine, "youtube", settings.youtube_daily_units, ZoneInfo(settings.youtube_quota_tz)
+    )
+    return YouTubeClient(settings.youtube_api_key, quota=quota)
+
+
+def print_videos(
+    finder: VideoFinder, setlist_id: str, songs: tuple[str, ...], search: bool
+) -> None:
+    try:
+        if search:
+            videos = finder.find(setlist_id, songs=songs)
+        else:
+            videos = finder.cached(setlist_id, songs=songs)
+    except QuotaExceeded as exc:
+        print(f"    video: (not searched: {exc})")
+        return
+    if videos is None:
+        print("    video: (not searched yet)")
+    elif not videos:
+        print("    video: none found")
+    for sv in videos or []:
+        print(f"    video [{sv.score:.2f}]: {sv.video.title}")
+        print(f"      {sv.video.url}")
+
+
+def cmd_videos(args: argparse.Namespace) -> None:
+    engine = make_engine()
+    init_db(engine)
+    with session_scope(engine) as session:
+        if args.rescore:
+            n = VideoFinder(session).rescore()
+            print(f"Re-scored {n} stored candidates (no quota used).")
+            return
+        with make_youtube_client(engine) as client:
+            try:
+                n = VideoFinder(session, client).backfill(args.artist_mbid, args.limit)
+            except QuotaExceeded as exc:
+                raise SystemExit(f"Stopped: {exc} Searches so far are saved.") from exc
+        print(f"Searched YouTube for {n} shows.")
+
+
 def cmd_match(args: argparse.Namespace) -> None:
-    with session_scope(make_engine()) as session:
+    engine = make_engine()
+    init_db(engine)
+    with session_scope(engine) as session:
         index = SetlistIndex.from_db(session, args.artist_mbid)
     try:
         song_ids = index.resolve(args.songs)
@@ -87,15 +139,23 @@ def cmd_match(args: argparse.Namespace) -> None:
         print(f"  {song.weight:4.2f}  {song.name}  (played at {song.play_count} shows)")
     print()
 
-    for rank, m in enumerate(index.match(song_ids, limit=args.limit), start=1):
-        s = m.show
-        where = ", ".join(x for x in (s.venue, s.city, s.country) if x)
-        print(f"{rank:2d}. {s.event_date}  {where}")
-        print(f"    coverage {m.coverage:4.0%}  jaccard {m.jaccard:.2f}  {len(s.song_ids)} songs")
-        print(f"    played:  {', '.join(m.matched)}")
-        if m.missing:
-            print(f"    missing: {', '.join(m.missing)}")
-        print(f"    {s.url}")
+    with (
+        session_scope(engine) as session,
+        make_youtube_client(engine) if args.videos else nullcontext() as client,
+    ):
+        finder = VideoFinder(session, client)
+        for rank, m in enumerate(index.match(song_ids, limit=args.limit), start=1):
+            s = m.show
+            where = ", ".join(x for x in (s.venue, s.city, s.country) if x)
+            print(f"{rank:2d}. {s.event_date}  {where}")
+            print(
+                f"    coverage {m.coverage:4.0%}  jaccard {m.jaccard:.2f}  {len(s.song_ids)} songs"
+            )
+            print(f"    played:  {', '.join(m.matched)}")
+            if m.missing:
+                print(f"    missing: {', '.join(m.missing)}")
+            print(f"    {s.url}")
+            print_videos(finder, s.id, m.matched, search=args.videos)
 
 
 def main() -> None:
@@ -122,8 +182,19 @@ def main() -> None:
     p = sub.add_parser("match", parents=[common], help="find shows that best match some songs")
     p.add_argument("songs", nargs="+", help='song names, e.g. "Slow Animals"')
     p.add_argument("--limit", type=int, default=10)
+    p.add_argument(
+        "--videos",
+        action="store_true",
+        help="search YouTube for results not searched yet (100 quota units each)",
+    )
     p.add_argument("--artist-mbid", default=STROKES_MBID, help="MusicBrainz artist id")
     p.set_defaults(func=cmd_match)
+
+    p = sub.add_parser("videos", parents=[common], help="find YouTube videos for shows")
+    p.add_argument("--limit", type=int, default=20, help="max shows to search (~101 units each)")
+    p.add_argument("--rescore", action="store_true", help="re-score stored videos, no API calls")
+    p.add_argument("--artist-mbid", default=STROKES_MBID, help="MusicBrainz artist id")
+    p.set_defaults(func=cmd_videos)
 
     args = parser.parse_args()
     # Windows pipes default to cp1252, which garbles names like "São Paulo".
