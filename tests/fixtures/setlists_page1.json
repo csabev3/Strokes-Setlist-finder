@@ -1,0 +1,68 @@
+{
+  "type": "setlists",
+  "itemsPerPage": 20,
+  "page": 1,
+  "total": 2,
+  "setlist": [
+    {
+      "id": "63de4613",
+      "versionId": "7be1aaa0",
+      "eventDate": "12-08-2006",
+      "lastUpdated": "2013-10-20T05:18:08.000+0000",
+      "artist": {
+        "mbid": "f181961b-20f7-459e-89de-920ef03c7ed0",
+        "name": "The Strokes",
+        "sortName": "Strokes, The"
+      },
+      "venue": {
+        "id": "6bd6ca6e",
+        "name": "Golden Gate Park",
+        "city": {
+          "id": "5391959",
+          "name": "San Francisco",
+          "state": "California",
+          "stateCode": "CA",
+          "coords": { "lat": 37.7749295, "long": -122.4194155 },
+          "country": { "code": "US", "name": "United States" }
+        }
+      },
+      "tour": { "name": "First Impressions of Earth" },
+      "sets": {
+        "set": [
+          {
+            "song": [
+              { "name": "Juicebox" },
+              { "name": "I\u2019ll Try Anything Once", "info": "acoustic" },
+              { "name": "Hard to Explain" },
+              { "name": "" }
+            ]
+          },
+          {
+            "encore": 1,
+            "song": [
+              { "name": "Take It or Leave It" },
+              { "name": "Clampdown", "cover": { "mbid": "abc", "name": "The Clash" } }
+            ]
+          }
+        ]
+      },
+      "url": "https://www.setlist.fm/setlist/the-strokes/2006/golden-gate-park-san-francisco-ca-63de4613.html"
+    },
+    {
+      "id": "1bd6c5d4",
+      "versionId": "4b9e1a2f",
+      "eventDate": "01-06-2026",
+      "artist": {
+        "mbid": "f181961b-20f7-459e-89de-920ef03c7ed0",
+        "name": "The Strokes"
+      },
+      "venue": {
+        "id": "abc123",
+        "name": "Some Arena",
+        "city": { "name": "Toronto", "country": { "code": "CA", "name": "Canada" } }
+      },
+      "sets": { "set": [] },
+      "url": "https://www.setlist.fm/setlist/the-strokes/2026/some-arena-1bd6c5d4.html"
+    }
+  ]
+}
