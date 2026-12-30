@@ -170,3 +170,68 @@ def test_other_tour_stop_is_rejected():
     result = score_video(chile, SHOW)
     assert not result.accepted
     assert any("different date" in r for r in result.reasons)
+
+
+def test_generic_full_set_of_another_show_is_not_accepted():
+    # Real case: "Outside Lands 2026 | Full Set" was shown for Coachella 2026 on
+    # year + length + "full set" alone. Nothing in it points at this show.
+    other_festival = video("The Strokes | Outside Lands 2022 | Full Set", duration_s=4571)
+    result = score_video(other_festival, SHOW)
+    assert not result.accepted
+    assert any("no date or place" in r for r in result.reasons)
+
+
+def test_full_set_with_this_shows_place_is_accepted():
+    here = video("The Strokes | Interlagos 2022 | Full Set", duration_s=4571)
+    assert score_video(here, SHOW).accepted
+
+
+def test_videos_parses_category_and_embeddable():
+    item = {
+        "id": "v1",
+        "snippet": {
+            "title": "t",
+            "channelTitle": "c",
+            "publishedAt": "2022-03-26T03:00:00Z",
+            "categoryId": "25",
+        },
+        "contentDetails": {"duration": "PT4M"},
+        "status": {"embeddable": False},
+    }
+    [v] = make_client(lambda _: httpx.Response(200, json={"items": [item]})).videos(["v1"])
+    assert v.category_id == "25"
+    assert v.embeddable is False
+
+
+def test_news_category_is_rejected():
+    # Real case: a news report on the band's Coachella speech came up for Coachella.
+    news = video("The Strokes São Paulo 2022 25/03/2022", category_id="25")
+    result = score_video(news, SHOW)
+    assert result.score == 0
+    assert any("News" in r for r in result.reasons)
+
+
+def test_commentary_words_are_penalised():
+    clip = score_video(video("The Strokes São Paulo 2022"), SHOW)
+    talk = score_video(video("The Strokes São Paulo 2022", channel="Noticias LAT"), SHOW)
+    assert talk.score < clip.score
+    assert not talk.accepted
+
+
+def test_videos_that_cant_be_embedded_are_rejected():
+    blocked = video("The Strokes São Paulo 25/03/2022", embeddable=False)
+    assert score_video(blocked, SHOW).score == 0
+
+
+def test_news_in_description_is_penalised():
+    # Real case: a Page Six report (category "Entertainment") on the band's Coachella speech.
+    clip = score_video(video("The Strokes São Paulo 2022 performance"), SHOW)
+    report = score_video(
+        video(
+            "The Strokes São Paulo 2022 performance",
+            description="The Strokes delivered a message... More news: pagesix.com",
+        ),
+        SHOW,
+    )
+    assert report.score < clip.score
+    assert not report.accepted

@@ -79,3 +79,19 @@ def test_neon_style_url_gets_ssl_for_pg8000():
 def test_plain_postgresql_url_uses_pg8000():
     engine = make_engine("postgresql://u:p@ep-x.neon.tech/db?sslmode=require")
     assert engine.url.drivername == "postgresql+pg8000"
+
+
+def test_init_db_adds_new_columns_to_old_tables():
+    from sqlalchemy import create_engine, inspect, text
+
+    from setlist_finder.db import init_db
+
+    engine = create_engine("sqlite://")
+    init_db(engine)
+    with engine.begin() as conn:  # make it look like a database from before these existed
+        conn.execute(text("ALTER TABLE videos DROP COLUMN category_id"))
+        conn.execute(text("ALTER TABLE videos DROP COLUMN embeddable"))
+    init_db(engine)
+    columns = {c["name"] for c in inspect(engine).get_columns("videos")}
+    assert {"category_id", "embeddable"} <= columns
+    init_db(engine)  # running again is a no-op

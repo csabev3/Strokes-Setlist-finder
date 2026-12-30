@@ -176,3 +176,66 @@ def test_video_is_only_shown_for_its_best_matching_show(loaded):
     finder = VideoFinder(loaded)
     assert finder.cached(SF_SHOW) == []
     assert [p.video_id for p in finder.cached("other")] == ["good"]
+
+
+def add_twin_show(session, show_id: str, event_date: date) -> Setlist:
+    """Another show at the SF show's venue on another date."""
+    sf = session.get(Setlist, SF_SHOW)
+    twin = Setlist(
+        id=show_id,
+        version_id="1",
+        artist_mbid=MBID,
+        venue_id=sf.venue_id,
+        event_date=event_date,
+        url="u",
+    )
+    session.add(twin)
+    session.commit()
+    return twin
+
+
+def test_nearby_shows_in_one_city_share_search_results(loaded):
+    # Real case: both Coachella weekends run the same search, and YouTube's
+    # top 15 differ. The right video for weekend 2 only came up for weekend 1.
+    add_twin_show(loaded, "night2", date(2006, 8, 20))
+    night2_clip = yt("n2", "The Strokes San Francisco 08/20/2006", days_after=10, duration_s=300)
+
+    finder = VideoFinder(loaded, FakeYouTube([night2_clip]))
+    finder.find(SF_SHOW)  # the clip turns up in night 1's search
+    assert finder.cached(SF_SHOW) == []  # wrong date for night 1
+
+    finder.client = FakeYouTube([])  # night 2's own search finds nothing
+    assert [p.video_id for p in finder.find("night2")] == ["n2"]
+
+
+def test_rescore_shares_results_between_shows_searched_earlier(loaded):
+    from setlist_finder.models import VideoSearch
+
+    VideoFinder(loaded, FakeYouTube([GOOD])).find(SF_SHOW)
+    # Night 2 was searched before results were shared, and found nothing itself.
+    add_twin_show(loaded, "night2", date(2006, 8, 20))
+    loaded.add(VideoSearch(setlist_id="night2", query="q", result_count=0))
+    loaded.commit()
+    assert VideoFinder(loaded).share_related() == 1
+    assert loaded.get(ShowVideo, ("night2", "good")) is not None
+    assert VideoFinder(loaded).share_related() == 0  # nothing new the second time
+
+
+def test_refresh_details_updates_and_hides_deleted_videos(loaded):
+    VideoFinder(loaded, FakeYouTube([GOOD, MEH])).find(SF_SHOW)
+    # YouTube now says: GOOD is a news video, MEH is gone (missing from the reply).
+    news = GOOD.model_copy(update={"category_id": "25"})
+    finder = VideoFinder(loaded, FakeYouTube([news]))
+    assert finder.refresh_details() == (1, 1)
+    assert loaded.get(Video, "good").category_id == "25"
+    assert loaded.get(Video, "meh").embeddable is False
+    finder.rescore()
+    assert finder.cached(SF_SHOW) == []
+
+
+def test_video_status_rates_videos_for_the_picked_songs(loaded):
+    finder = VideoFinder(loaded, FakeYouTube([GOOD, MEH]))
+    finder.find(SF_SHOW)
+    assert finder.video_status({SF_SHOW: ["Juicebox"]}) == {SF_SHOW: 3}  # MEH is a Juicebox clip
+    assert finder.video_status({SF_SHOW: ["Hard to Explain"]}) == {SF_SHOW: 1}  # full show
+    assert finder.video_status({"never-searched": ["Juicebox"]}) == {}

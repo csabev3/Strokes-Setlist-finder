@@ -123,6 +123,8 @@ class Video(Base):
     channel: Mapped[str] = mapped_column(String(255), default="")
     published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     duration_s: Mapped[int | None] = mapped_column(Integer)
+    category_id: Mapped[str | None] = mapped_column(String(8))  # "25" = News & Politics
+    embeddable: Mapped[bool | None] = mapped_column(Boolean)  # None = not checked yet
     fetched_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

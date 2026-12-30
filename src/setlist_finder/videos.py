@@ -7,18 +7,23 @@ so ~95 shows/day on YouTube's free 10,000 units. Hence:
   - raw video details are stored in `videos`, so `rescore()` can re-rank
     every candidate after the scoring rules change, at no quota cost;
   - `backfill()` works through un-searched shows, newest first (newer shows
-    have more footage), and is meant to run once a day.
+    have more footage), and is meant to run once a day;
+  - shows in the same city within RELATED_DAYS of each other (festival
+    weekends, two nights at one venue) get near-identical search results, so
+    each one's candidates are also scored for the others. YouTube returns a
+    slightly different top 15 every time, and the right video for one night
+    often only turns up in the search for the other.
 """
 
 import logging
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session, aliased, selectinload
 
-from setlist_finder.models import Setlist, SetlistSong, ShowVideo, Video, VideoSearch
+from setlist_finder.models import Setlist, SetlistSong, ShowVideo, Venue, Video, VideoSearch
 from setlist_finder.youtube.chapters import (
     chapter_for_show,
     chapter_for_song,
@@ -35,6 +40,8 @@ from setlist_finder.youtube.scoring import (
 from setlist_finder.youtube.text import normalize
 
 log = logging.getLogger(__name__)
+
+RELATED_DAYS = 31
 
 
 def show_context(setlist: Setlist) -> ShowContext:
@@ -64,6 +71,8 @@ def _to_youtube_video(v: Video) -> YouTubeVideo:
         channel=v.channel,
         published_at=v.published_at,
         duration_s=v.duration_s,
+        category_id=v.category_id,
+        embeddable=v.embeddable is not False,  # None = not checked yet
     )
 
 
@@ -124,45 +133,46 @@ def pick_video(sv: ShowVideo, songs: list[str], event_date: date | None) -> Vide
     )
 
 
+def _names_a_song(pick: VideoPick, songs: list[str]) -> bool:
+    title = f" {normalize(pick.video.title)} "
+    return any(f" {normalize(s)} " in title for s in songs)
+
+
+def song_tier(pick: VideoPick, songs: list[str]) -> int:
+    """How well a video serves the picked songs (`songs` = picks the show played), 0-3.
+
+    1 song:   3 a clip of that song; 2 a video we can start at that song (a
+              chapter timestamp); 1 a full show (it's in there somewhere); 0 other.
+    2+ songs: 3 a full show with your songs timestamped; 2 a full show, since one
+              video covers them all; 1 a clip naming one of the songs; 0 other.
+    """
+    if len(songs) >= 2:
+        if pick.full_show:
+            return 3 if pick.song_moments else 2
+        return 1 if _names_a_song(pick, songs) else 0
+    if _names_a_song(pick, songs) and not pick.full_show:
+        return 3
+    if pick.start_s is not None:
+        return 2
+    return 1 if pick.full_show else 0
+
+
 def rank_for_songs(
     videos: Iterable[ShowVideo],
     songs: Iterable[str] = (),
     limit: int = 3,
     event_date: date | None = None,
 ) -> list[VideoPick]:
-    """Order a show's videos for the songs a user picked (`songs` = picks it played).
-
-    - 1 song: a clip of that song first; then a video we can start at that song
-      (a chapter timestamp); then a full show; then by score.
-    - 2+ songs: a full-show recording first, since one video covers them all
-      (the one with the most of your songs timestamped wins); then clips that
-      name one of the songs; then by score.
+    """Order a show's videos for the songs a user picked: song_tier(), then the
+    number of your songs timestamped, then score.
 
     Scores are stored per show; which songs a user picked is only known at query
     time, so this preference is applied here rather than baked into the score.
     """
     songs = list(songs)
-    wanted = [f" {normalize(s)} " for s in songs]
     picks = [pick_video(sv, songs, event_date) for sv in videos]
-
-    def names_a_song(p: VideoPick) -> bool:
-        title = f" {normalize(p.video.title)} "
-        return any(w in title for w in wanted)
-
-    def key(p: VideoPick) -> tuple:
-        if len(songs) >= 2:
-            return (p.full_show, len(p.song_moments), names_a_song(p), p.score)
-        if names_a_song(p) and not p.full_show:
-            tier = 3  # a clip of the song itself
-        elif p.start_s is not None:
-            tier = 2  # can jump straight to the song / this show's part
-        elif p.full_show:
-            tier = 1  # the song is in there somewhere
-        else:
-            tier = 0
-        return (tier, p.score)
-
-    return sorted(picks, key=key, reverse=True)[:limit]
+    picks.sort(key=lambda p: (song_tier(p, songs), len(p.song_moments), p.score), reverse=True)
+    return picks[:limit]
 
 
 def _best_show_for_video():
@@ -229,43 +239,66 @@ class VideoFinder:
                 result[row.setlist_id].append(row)
         return result
 
-    def video_status(self, setlist_ids: list[str]) -> dict[str, bool]:
-        """For each *searched* show: True if it has a video. Un-searched shows are left out."""
-        if not setlist_ids:
+    def video_status(self, matched: dict[str, list[str]]) -> dict[str, int | None]:
+        """How well each *searched* show's best video fits its matched songs.
+
+        `matched` maps show id -> the picked songs it played. Returns show id ->
+        song_tier() of its best video (0-3), or None if it has no video.
+        Un-searched shows are left out.
+        """
+        if not matched:
             return {}
         searched = set(
             self.session.scalars(
-                select(VideoSearch.setlist_id).where(VideoSearch.setlist_id.in_(setlist_ids))
+                select(VideoSearch.setlist_id).where(VideoSearch.setlist_id.in_(list(matched)))
             )
         )
-        with_video = set(
-            self.session.scalars(
-                select(ShowVideo.setlist_id)
-                .where(
-                    ShowVideo.setlist_id.in_(list(searched)),
-                    ShowVideo.score >= MIN_SCORE,
-                    _best_show_for_video(),
-                )
-                .distinct()
+        status: dict[str, int | None] = dict.fromkeys(searched)
+        rows = self.session.execute(
+            select(ShowVideo, Setlist.event_date)
+            .join(Setlist, Setlist.id == ShowVideo.setlist_id)
+            .where(
+                ShowVideo.setlist_id.in_(list(searched)),
+                ShowVideo.score >= MIN_SCORE,
+                _best_show_for_video(),
             )
+            .options(selectinload(ShowVideo.video))
         )
-        return {sid: sid in with_video for sid in searched}
+        for sv, event_date in rows:
+            songs = matched[sv.setlist_id]
+            tier = song_tier(pick_video(sv, songs, event_date), songs)
+            best = status[sv.setlist_id]
+            status[sv.setlist_id] = tier if best is None else max(best, tier)
+        return status
 
     # ---- calling YouTube (costs quota) ------------------------------------
 
-    def search_show(self, setlist: Setlist) -> list[ShowVideo]:
-        """Search YouTube for one show, store and score every result. ~101 units."""
-        if self.client is None:
-            raise RuntimeError("VideoFinder needs a YouTubeClient to search.")
-        query = build_query(setlist)
-        ids = self.client.search(query, published_after=setlist.event_date)
-        found = self.client.videos(ids)
-        log.info("%s: %r -> %d videos", setlist.event_date, query, len(found))
+    def related_shows(self, setlist: Setlist) -> list[Setlist]:
+        """Other shows in the same city within RELATED_DAYS (e.g. both Coachella weekends)."""
+        if setlist.venue is None or not setlist.venue.city:
+            return []
+        window = timedelta(days=RELATED_DAYS)
+        return list(
+            self.session.scalars(
+                select(Setlist)
+                .join(Venue, Venue.id == Setlist.venue_id)
+                .where(
+                    Setlist.id != setlist.id,
+                    Setlist.artist_mbid == setlist.artist_mbid,
+                    Venue.city == setlist.venue.city,
+                    Setlist.event_date.between(
+                        setlist.event_date - window, setlist.event_date + window
+                    ),
+                )
+                .options(selectinload(Setlist.venue))
+            )
+        )
 
+    def _store_scores(self, setlist: Setlist, videos: Iterable[YouTubeVideo]) -> list[ShowVideo]:
+        """Score videos for one show and save the results (replacing old scores)."""
         context = show_context(setlist)
         rows = []
-        for yt in found:
-            self.session.merge(Video(**yt.model_dump()))
+        for yt in videos:
             result = score_video(yt, context)
             rows.append(
                 self.session.merge(
@@ -277,6 +310,42 @@ class VideoFinder:
                     )
                 )
             )
+        return rows
+
+    def _candidates(self, setlist_ids: list[str]) -> list[YouTubeVideo]:
+        """Every stored video that came up for any of these shows."""
+        if not setlist_ids:
+            return []
+        videos = self.session.scalars(
+            select(Video)
+            .join(ShowVideo, ShowVideo.video_id == Video.id)
+            .where(ShowVideo.setlist_id.in_(setlist_ids))
+            .distinct()
+        )
+        return [_to_youtube_video(v) for v in videos]
+
+    def search_show(self, setlist: Setlist) -> list[ShowVideo]:
+        """Search YouTube for one show, store and score every result. ~101 units.
+
+        Results are also scored for related shows, and their stored candidates
+        for this show (free: no extra YouTube calls).
+        """
+        if self.client is None:
+            raise RuntimeError("VideoFinder needs a YouTubeClient to search.")
+        query = build_query(setlist)
+        ids = self.client.search(query, published_after=setlist.event_date)
+        found = self.client.videos(ids)
+        log.info("%s: %r -> %d videos", setlist.event_date, query, len(found))
+        for yt in found:
+            self.session.merge(Video(**yt.model_dump()))
+
+        related = self.related_shows(setlist)
+        found_ids = {yt.id for yt in found}
+        borrowed = [v for v in self._candidates([s.id for s in related]) if v.id not in found_ids]
+        rows = self._store_scores(setlist, [*found, *borrowed])
+        for other in related:
+            self._store_scores(other, found)
+
         self.session.merge(VideoSearch(setlist_id=setlist.id, query=query, result_count=len(found)))
         self.session.commit()
         return sorted((r for r in rows if r.score >= MIN_SCORE), key=lambda r: -r.score)
@@ -316,10 +385,59 @@ class VideoFinder:
             self.search_show(setlist)
         return len(todo)
 
+    def refresh_details(self) -> tuple[int, int]:
+        """Re-fetch details of every stored video, 50 per 1-unit call.
+
+        Picks up fields added later (category, embeddable) and videos that were
+        deleted or made private since (marked not embeddable, so they're hidden).
+        Returns (refreshed, gone). Run rescore() afterwards.
+        """
+        if self.client is None:
+            raise RuntimeError("VideoFinder needs a YouTubeClient to refresh videos.")
+        ids = list(self.session.scalars(select(Video.id).order_by(Video.id)))
+        refreshed = gone = 0
+        for i in range(0, len(ids), 50):
+            batch = ids[i : i + 50]
+            found = {yt.id: yt for yt in self.client.videos(batch)}
+            for video_id in batch:
+                if video_id in found:
+                    self.session.merge(Video(**found[video_id].model_dump()))
+                    refreshed += 1
+                else:
+                    self.session.get(Video, video_id).embeddable = False
+                    gone += 1
+            self.session.commit()
+        return refreshed, gone
+
     # ---- re-scoring (free) -------------------------------------------------
+
+    def share_related(self) -> int:
+        """Score each searched show's candidates for its related shows too. Uses no quota.
+
+        Catches up shows searched before candidates were shared. Returns new rows.
+        """
+        searched = self.session.scalars(
+            select(Setlist)
+            .join(VideoSearch, VideoSearch.setlist_id == Setlist.id)
+            .options(selectinload(Setlist.venue))
+        ).all()
+        added = 0
+        for setlist in searched:
+            have = set(
+                self.session.scalars(
+                    select(ShowVideo.video_id).where(ShowVideo.setlist_id == setlist.id)
+                )
+            )
+            related = [s.id for s in self.related_shows(setlist)]
+            new = [v for v in self._candidates(related) if v.id not in have]
+            self._store_scores(setlist, new)
+            added += len(new)
+        self.session.commit()
+        return added
 
     def rescore(self) -> int:
         """Re-run score_video() on every stored candidate. Uses no quota."""
+        self.share_related()
         rows = self.session.scalars(
             select(ShowVideo).options(
                 selectinload(ShowVideo.video),

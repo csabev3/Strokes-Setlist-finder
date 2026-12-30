@@ -246,8 +246,10 @@ def create_app(
         """Shows ranked by how well they match the picked songs, with any cached videos.
 
         Ranking: match (coverage) first. Among shows with the same match, ones
-        with a video come first, then ones not searched on YouTube yet, then
-        ones known to have none; then weighted Jaccard; then most recent.
+        whose video best fits your songs come first (1 song: a clip of it or a
+        timestamped full show; 2+ songs: a full show), then any video, then ones
+        not searched on YouTube yet, then ones known to have none; then weighted
+        Jaccard; then most recent.
 
         Optional filters: `year_from`/`year_to` (inclusive) and `country`
         (exact name, as listed by /api/filters). Page with `offset`/`limit`.
@@ -261,13 +263,19 @@ def create_app(
             raise HTTPException(422, str(exc)) from exc
 
         finder = VideoFinder(session)
-        status = finder.video_status([m.show.id for m in everything])
-        video_rank = {True: 2, None: 1, False: 0}  # has video > not searched yet > none
+        status = finder.video_status({m.show.id: m.matched for m in everything})
+
+        def video_rank(show_id: str) -> int:
+            # A video made for your song(s) > any video > not searched yet > none.
+            if show_id not in status:
+                return 1  # not searched: might have one
+            tier = status[show_id]
+            return 0 if tier is None else 2 + tier
 
         def rank_key(m):
             return (
                 round(m.coverage, 6),
-                video_rank[status.get(m.show.id)],
+                video_rank(m.show.id),
                 m.jaccard,
                 m.show.event_date,
             )

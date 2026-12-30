@@ -44,7 +44,9 @@ so a staple like "Hard to Explain" (~550 shows) is worth ~1.2 and a rarity like
 
 Coverage comes first, so a full concert with all your songs beats a short TV
 spot with one. Intro tapes don't count. On the website, among shows that match
-equally well, shows with a video come before shows without one.
+equally well, shows whose video best fits your picks come first: with one song,
+a clip of that song, then a full show timestamped at it; with several, a full
+show. Then any video, then shows not searched yet, then shows with none.
 
 You can narrow results by year range and country (`ShowFilter`). Each result
 also carries **notes** about your songs: setlist.fm's own notes ("Live debut",
@@ -64,10 +66,14 @@ For each show we search YouTube for `"The Strokes <venue> <city> <year>"`,
 uploaded on or after the show date, then score every result
 ([`youtube/scoring.py`](src/setlist_finder/youtube/scoring.py)):
 
-- **Required:** "strokes" in the title or channel, uploaded after the show.
+- **Required:** "strokes" in the title or channel, uploaded after the show, playable
+  on other sites (embeddable), and not in YouTube's "News & Politics" category.
+- **Required:** something tying it to *this* show: the date or a venue/city word.
+  Year + length + "full set" alone fit any show that year.
 - **Points for:** the exact date in the title (in any common format: `25/03/2022`,
   `Mar 25`, `8/6-2022`, …), venue/city words, upload within 2 weeks, full-show length.
-- **Points against:** a nearby *different* date (another tour stop), a different year, Shorts.
+- **Points against:** a nearby *different* date (another tour stop), a different year, Shorts,
+  and news/commentary ("news", "reaction", "interview" in the title, channel or description).
 
 Each score keeps its reasons (e.g. `+0.35 exact date in title`), so the ranking
 is easy to inspect.
@@ -80,7 +86,9 @@ many uploads list timestamps in their description (`4:40 Killing Lies`). They ar
   buttons for each of your songs in a full-show video.
 
 A video is only ever shown for the **one show it matches best**, so two shows
-never share the same video. When you pick 2+ songs, a full-show recording (30+ minutes, or "full
+never share the same video. Shows in the same city within a month of each other
+(festival weekends, two nights at one venue) also score each other's search
+results, because YouTube returns a slightly different top 15 each time. When you pick 2+ songs, a full-show recording (30+ minutes, or "full
 show" in the title) is shown first, since it covers them all. With one song, a
 clip whose title names it comes first.
 
@@ -90,6 +98,8 @@ clip whose title names it comes first.
 - raw video details are stored, so `videos --rescore` re-ranks everything after
   a scoring change without using any quota;
 - `videos --limit 90` backfills un-searched shows, newest first, about 90 a day;
+- `videos --refresh` re-fetches stored videos' details (50 per unit) to catch
+  ones deleted, made private or blocked from embedding;
 - the quota day follows YouTube's reset at midnight Pacific time.
 
 ### REST API (`api/`)

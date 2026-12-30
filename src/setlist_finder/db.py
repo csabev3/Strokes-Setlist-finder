@@ -4,7 +4,7 @@ import ssl
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -31,8 +31,33 @@ def make_engine(url: str | None = None) -> Engine:
 
 
 def init_db(engine: Engine) -> None:
-    """Create any tables that don't exist yet."""
+    """Create any tables that don't exist yet, and add any new columns to old ones."""
     Base.metadata.create_all(engine)
+    _add_missing_columns(engine)
+
+
+def _add_missing_columns(engine: Engine) -> None:
+    """A tiny migration step: `ALTER TABLE ... ADD COLUMN` for columns added to models.py.
+
+    create_all() only creates missing *tables*. New columns must be nullable (old
+    rows have no value for them). Anything bigger (renames, type changes) would
+    need a real migration tool such as Alembic.
+    """
+    existing = inspect(engine)
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if not existing.has_table(table.name):
+                continue
+            have = {c["name"] for c in existing.get_columns(table.name)}
+            for column in table.columns:
+                if column.name in have:
+                    continue
+                if not column.nullable:
+                    raise RuntimeError(f"Can't add NOT NULL column {table.name}.{column.name}")
+                type_sql = column.type.compile(dialect=engine.dialect)
+                conn.execute(
+                    text(f'ALTER TABLE {table.name} ADD COLUMN "{column.name}" {type_sql}')
+                )
 
 
 @contextmanager

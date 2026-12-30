@@ -6,6 +6,8 @@ can be re-scored for free after tweaking the weights (`videos --rescore`).
 Hard requirements (otherwise rejected):
   - "strokes" in the title or channel name
   - uploaded on/after the show date
+  - can be embedded (played on other sites)
+  - not in YouTube's "News & Politics" category (talk about a show, not the show)
 
 Points (max 1.0):
   +0.35  exact show date in the title, or a description chapter for this show
@@ -20,8 +22,14 @@ Points (max 1.0):
   +0.15  30+ minutes long (likely a full show)
   +0.10  title says "full show/concert/set"
   -0.20  under a minute (a Short)
+  -0.30  title or channel looks like news/commentary ("news", "reaction", "interview"),
+         or the description says "news" (media outlets: "Page Six ... news")
 
-A video is shown to users if it scores at least MIN_SCORE.
+A video is shown to users if it scores at least MIN_SCORE, and only if something
+ties it to *this* show: the date (title, description or a chapter) or a venue/city
+word. Year + length + "full set" alone fit any show that year (e.g. an
+"Outside Lands 2026 | Full Set" video for a Coachella 2026 show), so such a video
+is capped just below MIN_SCORE.
 """
 
 import re
@@ -41,6 +49,13 @@ MIN_SCORE = 0.35
 # A video at least this long is treated as a full-show recording.
 FULL_SHOW_MIN_S = 30 * 60
 _FULL_SHOW_TITLE = re.compile(r"\bfull (?:show|concert|set|performance)\b")
+
+NEWS_CATEGORY = "25"  # YouTube's "News & Politics"
+# Words that mark talk *about* the band rather than footage of a show.
+_COMMENTARY = re.compile(
+    r"\b(?:news|noticias?|reacts?|reaction|reacting|interview|entrevista|podcast"
+    r"|explained|review|analysis)\b"
+)
 
 
 # Words too generic to identify a venue ("Main Stage", "Escenario Principal").
@@ -89,9 +104,14 @@ def score_video(video: YouTubeVideo, show: ShowContext) -> VideoScore:
     days_after = (video.published_at.date() - show.event_date).days
     if days_after < 0:
         return VideoScore(0.0, ("uploaded before the show",))
+    if not video.embeddable:
+        return VideoScore(0.0, ("uploader doesn't allow playing it on other sites",))
+    if video.category_id == NEWS_CATEGORY:
+        return VideoScore(0.0, ("a News & Politics video, not a performance",))
 
     score = 0.0
     reasons: list[str] = []
+    specific = False  # found a date or place that points at this show
 
     def add(points: float, reason: str) -> None:
         nonlocal score
@@ -102,14 +122,17 @@ def score_video(video: YouTubeVideo, show: ShowContext) -> VideoScore:
     patterns = date_patterns(show.event_date)
     if any(p.search(title) for p in patterns):
         add(0.35, "exact date in title")
+        specific = True
     elif other := other_nearby_date(title, show.event_date):
         add(-0.40, f"different date in title ({other:%b %d})")
     elif chapter := chapter_for_show(chapters, show.event_date):
         add(0.35, f"chapter for this show at {chapter.start_text}")
+        specific = True
     elif is_show_compilation(chapters):
         add(-0.40, "compilation of other shows (no chapter for this one)")
     elif any(p.search(description) for p in patterns):
         add(0.20, "exact date in description")
+        specific = True
     else:
         years = set(re.findall(r"\b(?:19|20)\d\d\b", title))
         if str(show.event_date.year) in years:
@@ -126,6 +149,7 @@ def score_video(video: YouTubeVideo, show: ShowContext) -> VideoScore:
         fraction = (len(in_title) + 0.5 * len(in_desc)) / len(tokens)
         if fraction:
             add(0.30 * fraction, f"place words: {', '.join(sorted(in_title | in_desc))}")
+            specific = True
 
     # Upload timing
     if days_after <= 14:
@@ -139,5 +163,16 @@ def score_video(video: YouTubeVideo, show: ShowContext) -> VideoScore:
             add(-0.20, "under a minute")
     if _FULL_SHOW_TITLE.search(title):
         add(0.10, "title says full show")
+
+    # Talk about the band, not the band playing
+    if m := _COMMENTARY.search(f"{title} {normalize(video.channel)}"):
+        add(-0.30, f"looks like news/commentary ('{m.group()}')")
+    elif re.search(r"\bnews\b", description):
+        add(-0.30, "description mentions news (likely a media outlet)")
+
+    if not specific and score >= MIN_SCORE:
+        capped = MIN_SCORE - 0.05
+        reasons.append(f"capped at {capped:.2f}: no date or place ties it to this show")
+        score = capped
 
     return VideoScore(round(min(score, 1.0), 3), tuple(reasons))

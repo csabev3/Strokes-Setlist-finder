@@ -6,6 +6,7 @@ uv run python -m setlist_finder stats     # quick look at what's in the DB
 uv run python -m setlist_finder match "Eternal Summer" "Hard to Explain" --videos
 uv run python -m setlist_finder videos --limit 90   # search YouTube for un-searched shows
 uv run python -m setlist_finder videos --rescore    # re-rank stored videos (free)
+uv run python -m setlist_finder videos --refresh    # re-fetch stored videos' details (~1 unit/50)
 uv run python -m setlist_finder serve --reload      # web API on http://127.0.0.1:8000
 """
 
@@ -117,6 +118,11 @@ def cmd_videos(args: argparse.Namespace) -> None:
             print(f"Re-scored {n} stored candidates (no quota used).")
             return
         with make_youtube_client(engine) as client:
+            if args.refresh:
+                refreshed, gone = VideoFinder(session, client).refresh_details()
+                n = VideoFinder(session).rescore()
+                print(f"Refreshed {refreshed} videos ({gone} gone/private); re-scored {n}.")
+                return
             try:
                 n = VideoFinder(session, client).backfill(args.artist_mbid, args.limit)
             except QuotaExceeded as exc:
@@ -206,6 +212,9 @@ def main() -> None:
     p = sub.add_parser("videos", parents=[common], help="find YouTube videos for shows")
     p.add_argument("--limit", type=int, default=20, help="max shows to search (~101 units each)")
     p.add_argument("--rescore", action="store_true", help="re-score stored videos, no API calls")
+    p.add_argument(
+        "--refresh", action="store_true", help="re-fetch stored videos' details, then re-score"
+    )
     p.add_argument("--artist-mbid", default=STROKES_MBID, help="MusicBrainz artist id")
     p.set_defaults(func=cmd_videos)
 

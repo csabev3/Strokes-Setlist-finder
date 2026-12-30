@@ -2,7 +2,8 @@
 
 Quota costs (out of 10,000 units/day):
   search.list  100 units -> up to 50 video ids matching a text query
-  videos.list    1 unit  -> details (duration, full description) for up to 50 ids
+  videos.list    1 unit  -> details (duration, full description, category,
+                            embeddable) for up to 50 ids
 
 So we search once per concert and then fetch details for all results in one
 cheap call. Docs: https://developers.google.com/youtube/v3/docs
@@ -33,6 +34,8 @@ class YouTubeVideo(BaseModel):
     channel: str
     published_at: datetime
     duration_s: int | None  # None for live streams / premieres with no duration yet
+    category_id: str | None = None  # YouTube category, e.g. "10" Music, "25" News & Politics
+    embeddable: bool = True  # False if the uploader blocks playing it on other sites
 
     @property
     def url(self) -> str:
@@ -90,12 +93,15 @@ class YouTubeClient(ApiClient):
         return [item["id"]["videoId"] for item in (data or {}).get("items", [])]
 
     def videos(self, ids: list[str]) -> list[YouTubeVideo]:
-        """Full details for up to 50 videos, in one 1-unit call."""
+        """Full details for up to 50 videos, in one 1-unit call.
+
+        Deleted or private videos are simply missing from the result.
+        """
         if not ids:
             return []
         data = self._get_json(
             "/videos",
-            params={"part": "snippet,contentDetails", "id": ",".join(ids[:50])},
+            params={"part": "snippet,contentDetails,status", "id": ",".join(ids[:50])},
             units=VIDEOS_COST,
         )
         return [
@@ -106,6 +112,8 @@ class YouTubeClient(ApiClient):
                 channel=item["snippet"].get("channelTitle", ""),
                 published_at=item["snippet"]["publishedAt"],
                 duration_s=parse_duration(item.get("contentDetails", {}).get("duration", "")),
+                category_id=item["snippet"].get("categoryId"),
+                embeddable=item.get("status", {}).get("embeddable", True),
             )
             for item in (data or {}).get("items", [])
         ]

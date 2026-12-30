@@ -229,3 +229,37 @@ def test_shows_with_videos_rank_first_among_equal_matches(page1):
     assert order() == ["twin0001", SF_SHOW]  # tie -> newest first
     client.get(f"/api/shows/{SF_SHOW}/videos")  # SF (2006) gets a video
     assert order() == [SF_SHOW, "twin0001"]
+
+
+def test_ranking_prefers_the_video_that_fits_your_songs(page1):
+    # Two identical setlists. The newer has a clip of Juicebox, the older a full show.
+    # Picking just Juicebox, the clip of it wins; picking two songs, the full
+    # show covers both, so it comes first.
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    Base.metadata.create_all(engine)
+    twin = page1["setlist"][0] | {"id": "twin0001", "versionId": "x", "eventDate": "01-01-2010"}
+    page = page1 | {"setlist": [page1["setlist"][0], twin]}
+    with Session(engine) as session:
+        SetlistIngester(session).ingest(SetlistPage.model_validate(page).setlist)
+    clip = YouTubeVideo(
+        id="clip",
+        title="The Strokes - Juicebox - Golden Gate Park, San Francisco 01/01/2010",
+        description="",
+        channel="fan",
+        published_at=datetime(2010, 1, 2, tzinfo=UTC),
+        duration_s=240,
+    )
+    client = make_client(engine, FakeYouTube([GOOD, clip]))
+    client.get(f"/api/shows/{SF_SHOW}/videos")
+    client.get("/api/shows/twin0001/videos")
+    one = [song_id(client, "Juicebox")]
+    two = one + [song_id(client, "Hard to Explain")]
+
+    def order(ids):
+        body = client.get("/api/match", params={"song_ids": ids}).json()
+        return [r["show"]["id"] for r in body["results"]]
+
+    assert order(one) == ["twin0001", SF_SHOW]
+    assert order(two) == [SF_SHOW, "twin0001"]
