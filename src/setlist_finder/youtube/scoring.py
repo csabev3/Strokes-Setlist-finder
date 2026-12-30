@@ -17,7 +17,11 @@ Points (max 1.0):
   +0.20  exact show date elsewhere in the description
   +0.10  show year in the title (when no exact date)
   -0.40  a *different* year in the title, and not the show's year
-  +0.30  venue/city words found (title counts fully, description half)
+  +0.30  venue/city words found (title counts fully, description half); the
+         venue's initials count as the whole venue ("SNL" = Saturday Night Live)
+  +0.20  a short TV/radio spot (<= 4 songs) and the title names one of its songs:
+         the songs tell apart e.g. SNL 2020 from SNL 2026, whose videos rarely
+         carry a date. (Not used for concerts: every show plays the hits.)
   +0.15  uploaded within 14 days of the show (fans post fast)
   +0.15  30+ minutes long (likely a full show)
   +0.10  title says "full show/concert/set"
@@ -62,7 +66,10 @@ _COMMENTARY = re.compile(
 _STOPWORDS = {
     "the", "and", "of", "at", "de", "da", "do", "del", "la", "le", "el", "les", "los", "das",
     "stage", "main", "escenario", "principal", "scene", "palco", "buhne",
+    "live",  # in nearly every concert video title ("Saturday Night Live", "Billboard Live")
 }  # fmt: skip
+
+SHORT_SPOT_SONGS = 4  # a setlist this short is a TV/radio spot, not a concert
 
 
 @dataclass(frozen=True)
@@ -70,6 +77,7 @@ class ShowContext:
     event_date: date
     venue: str | None = None
     city: str | None = None
+    songs: tuple[str, ...] = ()  # songs played (not tapes), for short TV/radio spots
 
 
 @dataclass(frozen=True)
@@ -92,6 +100,12 @@ def looks_like_full_show(title: str, duration_s: int | None) -> bool:
 def place_tokens(show: ShowContext) -> set[str]:
     words = normalize(f"{show.venue or ''} {show.city or ''}").split()
     return {w for w in words if len(w) > 2 and w not in _STOPWORDS}
+
+
+def venue_initials(venue: str | None) -> str | None:
+    """'Saturday Night Live' -> 'snl'. None for venues under 3 words."""
+    words = [w for w in normalize(venue or "").split() if w not in {"the", "of", "and", "with"}]
+    return "".join(w[0] for w in words) if len(words) >= 3 else None
 
 
 def score_video(video: YouTubeVideo, show: ShowContext) -> VideoScore:
@@ -142,14 +156,24 @@ def score_video(video: YouTubeVideo, show: ShowContext) -> VideoScore:
 
     # Where
     tokens = place_tokens(show)
-    if tokens:
-        title_words, desc_words = set(title.split()), set(description.split())
+    title_words, desc_words = set(title.split()), set(description.split())
+    initials = venue_initials(show.venue)
+    if initials and initials in title_words:
+        add(0.30, f"venue initials in title ({initials.upper()})")
+        specific = True
+    elif tokens:
         in_title = tokens & title_words
         in_desc = (tokens & desc_words) - in_title
         fraction = (len(in_title) + 0.5 * len(in_desc)) / len(tokens)
         if fraction:
             add(0.30 * fraction, f"place words: {', '.join(sorted(in_title | in_desc))}")
             specific = True
+
+    # What: a TV/radio spot's own song (only a few songs, so they're telling)
+    if 0 < len(show.songs) <= SHORT_SPOT_SONGS:
+        padded = f" {title} "
+        if named := next((s for s in show.songs if f" {normalize(s)} " in padded), None):
+            add(0.20, f"names a song from this spot ({named})")
 
     # Upload timing
     if days_after <= 14:

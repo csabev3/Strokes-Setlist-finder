@@ -235,3 +235,49 @@ def test_news_in_description_is_penalised():
     )
     assert report.score < clip.score
     assert not report.accepted
+
+
+def test_date_patterns_allow_common_month_typos():
+    # Real case: the MTV $2 Bill concert video says "Recorded 2nd Feburary 2002".
+    from setlist_finder.youtube.text import date_patterns, normalize
+
+    text = normalize("Recorded 2nd Feburary 2002 for MTV")
+    assert any(p.search(text) for p in date_patterns(date(2002, 2, 2)))
+
+
+SNL_2020 = ShowContext(
+    date(2020, 10, 31),
+    "Saturday Night Live",
+    "New York",
+    songs=("Bad Decisions", "The Adults Are Talking"),
+)
+
+
+def snl_clip(title: str) -> YouTubeVideo:
+    # Real cases: SNL clips rarely have a date, and are often uploaded years later.
+    return video(title, published_at=datetime(2021, 2, 25, tzinfo=UTC), duration_s=270)
+
+
+def test_snl_initials_and_the_spots_own_song_identify_a_tv_performance():
+    result = score_video(
+        snl_clip("The Strokes - The Adults Are Talking (Live SNL) Full HD"), SNL_2020
+    )
+    assert result.accepted
+    assert any("initials" in r for r in result.reasons)
+    assert any("names a song" in r for r in result.reasons)
+
+
+def test_a_later_snl_appearance_is_not_accepted_for_this_one():
+    # SNL 2026 played Lonely in the Future, which wasn't in the 2020 spot.
+    assert not score_video(
+        snl_clip("The Strokes - Lonely in the Future (Live from SNL)"), SNL_2020
+    ).accepted
+
+
+def test_song_names_only_count_for_short_spots():
+    concert = ShowContext(
+        date(2022, 3, 25), "Autódromo de Interlagos", "São Paulo", songs=("Reptilia",) * 15
+    )
+    plain = score_video(video("The Strokes Reptilia 2022"), SHOW)
+    with_songs = score_video(video("The Strokes Reptilia 2022"), concert)
+    assert plain.score == with_songs.score

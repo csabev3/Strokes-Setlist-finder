@@ -27,7 +27,7 @@ const state = {
   picked: [], // song ids, in pick order
   filters: { from: "", to: "", country: "" },
   facets: null, // {year_min, year_max, countries}
-  shown: 0, // how many results are on the page
+  shownIds: [], // show ids on the page, in order (sent as "exclude" for load more)
   active: -1, // highlighted suggestion
   requestId: 0, // ignore responses to searches that are no longer current
 };
@@ -316,18 +316,21 @@ async function search({ more = false } = {}) {
   syncUrl();
   const requestId = ++state.requestId;
   if (!state.picked.length) {
-    state.shown = 0;
+    state.shownIds = [];
     fill(resultList);
     showIntro();
     return;
   }
   if (!more) {
-    state.shown = 0;
+    state.shownIds = [];
     setStatus(el("p", {}, "> searching…"));
   }
+  // "Load more" sends the shows already shown rather than an offset: rankings
+  // shift as shows get searched on YouTube, so an offset would repeat or skip shows.
+  const exclude = state.shownIds.map((id) => `&exclude=${encodeURIComponent(id)}`).join("");
   try {
     const data = await api(
-      `/api/match?${songIdsQuery()}${filterQuery()}&limit=${RESULT_LIMIT}&offset=${state.shown}`,
+      `/api/match?${songIdsQuery()}${filterQuery()}&limit=${RESULT_LIMIT}${exclude}`,
     );
     if (requestId !== state.requestId) return; // a newer search started meanwhile
     renderResults(data, more);
@@ -384,15 +387,17 @@ function summary(data) {
 function renderResults(data, more) {
   setStatus(el("p", {}, summary(data)));
   const pickedNames = new Set(data.songs.map((s) => s.name));
-  const cards = data.results.map((r, i) => resultCard(r, data.offset + i + 1, pickedNames));
+  const start = more ? state.shownIds.length : 0;
+  const cards = data.results.map((r, i) => resultCard(r, start + i + 1, pickedNames));
   if (more) {
     resultList.querySelector(".more")?.remove();
     resultList.append(...cards);
   } else {
     fill(resultList, cards);
   }
-  state.shown = data.offset + data.results.length;
-  if (state.shown < data.total) {
+  state.shownIds = [...(more ? state.shownIds : []), ...data.results.map((r) => r.show.id)];
+  const left = data.total - state.shownIds.length;
+  if (left > 0 && data.results.length) {
     resultList.append(
       el(
         "li",
@@ -400,7 +405,7 @@ function renderResults(data, more) {
         el(
           "button",
           { type: "button", class: "btn", onclick: () => search({ more: true }) },
-          `Load more (${data.total - state.shown} left)`,
+          `Load more (${left} left)`,
         ),
       ),
     );
@@ -409,7 +414,7 @@ function renderResults(data, more) {
 
 function resultCard(result, rank, pickedNames) {
   const { show } = result;
-  const where = [show.venue, show.city, show.country].filter(Boolean).join(", ");
+  const place = [show.city, show.country].filter(Boolean).join(", ");
   const percent = Math.round(result.coverage * 100);
   const fileName = `SHOW_${String(rank).padStart(2, "0")}.EXE — ${show.date.replaceAll("-", ".")}`;
 
@@ -421,8 +426,15 @@ function resultCard(result, rank, pickedNames) {
       el(
         "div",
         {},
-        el("h2", { class: "show-date" }, formatDate(show.date)),
-        el("div", { class: "show-where" }, where, show.tour ? ` · ${show.tour}` : ""),
+        // Venue as the headline ("Saturday Night Live" says more than a date),
+        // with the date right under it as a stamp.
+        el("h2", { class: "show-title" }, show.venue || show.city || "Unknown venue"),
+        el(
+          "div",
+          { class: "show-meta" },
+          el("time", { class: "show-date", datetime: show.date }, formatDate(show.date)),
+          el("span", { class: "show-where" }, place, show.tour ? ` · ${show.tour}` : ""),
+        ),
       ),
     ),
     el(
@@ -532,15 +544,21 @@ async function loadVideos(box, showId, matched) {
   }
 }
 
-function renderVideos(box, videos, matched) {
+function renderVideos(box, videos, matched, skipped = 0) {
+  const note = skipped
+    ? el("p", { class: "video-note" }, `> skipped ${skipped} video(s) YouTube won't play outside its site.`)
+    : null;
   if (!videos.length) {
-    fill(box, "> no video of this show found on youtube.");
+    fill(box, skipped ? note : "> no video of this show found on youtube.");
     return;
   }
   const [best, ...others] = videos;
+  // If YouTube refuses to play the best one here, move on to the next.
+  const onUnplayable = () => renderVideos(box, others, matched, skipped + 1);
   fill(
     box,
-    mediaPlayer(best, matched),
+    note,
+    mediaPlayer(best, matched, onUnplayable),
     others.length
       ? el(
           "ul",
@@ -570,12 +588,32 @@ function videoNote(video, matched) {
   return `Full-show recording: all ${matched.length} of your songs in one video.`;
 }
 
+// YouTube's IFrame Player API: loaded once, on the first click on a video. Unlike
+// a plain <iframe>, it tells us when a video can't play here (onError).
+let youtubeApi = null;
+function loadYouTubeApi() {
+  youtubeApi ??= new Promise((resolve, reject) => {
+    window.onYouTubeIframeAPIReady = () => resolve(window.YT);
+    const script = el("script", { src: "https://www.youtube.com/iframe_api" });
+    script.onerror = () => reject(new Error("couldn't load the YouTube player"));
+    document.head.append(script);
+  });
+  return youtubeApi;
+}
+
+// Player error codes that mean "this video will never play here":
+// 100 removed or private; 101 and 150 the owner blocks playing it on other sites.
+const UNPLAYABLE = new Set([100, 101, 150]);
+
 /**
  * A "media player" window. The thumbnail becomes a real YouTube player only when
  * clicked (keeps the page fast); it starts at video.start_s when we know where your
- * song is, and "jump" buttons restart it at each of your songs' timestamps.
+ * song is, and "jump" buttons seek to each of your songs' timestamps. If YouTube
+ * won't play the video here, we tell the server (so it's hidden for everyone) and
+ * call onUnplayable() to show the next video instead.
  */
-function mediaPlayer(video, matched) {
+function mediaPlayer(video, matched, onUnplayable) {
+  let player = null; // YT.Player once started
   let screen = el(
     "button",
     { type: "button", class: "screen", "aria-label": `Play: ${video.title}` },
@@ -583,21 +621,36 @@ function mediaPlayer(video, matched) {
     el("span", { class: "play" }),
     video.start_s != null ? el("span", { class: "starts-at" }, `▶ from ${formatTime(video.start_s)}`) : null,
   );
-  const play = (start) => {
-    const params = new URLSearchParams({ autoplay: "1" });
-    if (start) params.set("start", String(start));
-    const frame = el(
-      "div",
-      { class: "screen" },
-      el("iframe", {
-        src: `https://www.youtube-nocookie.com/embed/${video.id}?${params}`,
-        title: video.title,
-        allow: "autoplay; encrypted-media; picture-in-picture",
-        allowfullscreen: true,
-      }),
-    );
+
+  const unplayable = () => {
+    fetch(`/api/videos/${encodeURIComponent(video.id)}/unplayable`, { method: "POST" }).catch(() => {});
+    onUnplayable();
+  };
+
+  const play = async (start) => {
+    if (player) {
+      player.seekTo(start || 0, true);
+      player.playVideo();
+      return;
+    }
+    const target = el("div");
+    const frame = el("div", { class: "screen" }, target);
     screen.replaceWith(frame);
     screen = frame;
+    try {
+      const YT = await loadYouTubeApi();
+      player = new YT.Player(target, {
+        host: "https://www.youtube-nocookie.com",
+        videoId: video.id,
+        playerVars: { autoplay: 1, start: start || 0, playsinline: 1, rel: 0 },
+        events: { onError: (event) => UNPLAYABLE.has(event.data) && unplayable() },
+      });
+    } catch (error) {
+      fill(
+        frame,
+        el("a", { href: video.url, target: "_blank", rel: "noopener", class: "fallback" }, `${error.message}. Watch on YouTube ↗`),
+      );
+    }
   };
   screen.addEventListener("click", () => play(video.start_s));
 

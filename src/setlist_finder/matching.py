@@ -24,7 +24,7 @@ once as a `SetlistIndex` and scored in Python: fast, and easy to test.
 
 import difflib
 import math
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
@@ -91,6 +91,27 @@ class UnknownSongError(ValueError):
         self.suggestions = suggestions
 
 
+def drop_duplicate_listings(shows: list[Show]) -> list[Show]:
+    """Drop a show listed twice on setlist.fm (same date and venue) when another
+    listing of it already has all its songs (e.g. one SNL night entered twice,
+    once with both songs and once with one). Duplicates would show up twice and
+    count a song's plays twice in the rarity weights.
+    """
+    by_night: dict[tuple, list[Show]] = defaultdict(list)
+    for show in shows:
+        by_night[(show.event_date, show.venue, show.city)].append(show)
+    keep = []
+    for night in by_night.values():
+        # Biggest setlist first; ties broken by id so the choice is stable.
+        night.sort(key=lambda s: (-len(s.song_ids), s.id))
+        kept: list[Show] = []
+        for show in night:
+            if not any(show.song_ids <= k.song_ids for k in kept):
+                kept.append(show)
+        keep += kept
+    return keep
+
+
 class SetlistIndex:
     def __init__(self, shows: list[Show], song_names: dict[int, str]) -> None:
         self.shows = [s for s in shows if s.song_ids]  # skip empty/announced-only setlists
@@ -135,6 +156,7 @@ class SetlistIndex:
             )
             for s in setlists
         ]
+        shows = drop_duplicate_listings(shows)
         song_names = dict(
             session.execute(select(Song.id, Song.name).where(Song.artist_mbid == artist_mbid)).all()
         )

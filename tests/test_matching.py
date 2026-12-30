@@ -110,3 +110,18 @@ def test_filters_by_year_and_country():
     assert ids(ShowFilter(year_to=2010)) == ["a"]
     assert ids(ShowFilter(year_from=2020, country="Brazil")) == ["b"]
     assert idx.facets() == (2006, 2022, {"Brazil": 2, "Chile": 1})
+
+
+def test_duplicate_listings_of_one_night_are_dropped():
+    # Real case: setlist.fm has SNL 2026-11-07 twice, with 2 songs and with 1 of them.
+    from setlist_finder.matching import drop_duplicate_listings
+
+    night = dict(
+        event_date=date(2026, 11, 7), url="u", venue="Saturday Night Live", city="New York"
+    )
+    full = Show(id="a", song_ids=frozenset({1, 2}), **night)
+    part = Show(id="b", song_ids=frozenset({1}), **night)
+    other_night = Show(
+        id="c", song_ids=frozenset({1}), **(night | {"event_date": date(2020, 10, 31)})
+    )
+    assert {s.id for s in drop_duplicate_listings([part, full, other_night])} == {"a", "c"}

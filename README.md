@@ -72,6 +72,9 @@ uploaded on or after the show date, then score every result
   Year + length + "full set" alone fit any show that year.
 - **Points for:** the exact date in the title (in any common format: `25/03/2022`,
   `Mar 25`, `8/6-2022`, …), venue/city words, upload within 2 weeks, full-show length.
+- **TV spots** (SNL, late-night shows) rarely have a date in the title, so the venue's
+  initials count ("SNL" = Saturday Night Live), and for spots of 4 songs or fewer a
+  song from that spot in the title counts too. That tells SNL 2020 from SNL 2026.
 - **Points against:** a nearby *different* date (another tour stop), a different year, Shorts,
   and news/commentary ("news", "reaction", "interview" in the title, channel or description).
 
@@ -111,6 +114,7 @@ FastAPI app with interactive docs at `/docs`. Start it with
 |---|---|---|
 | `GET /api/songs` | every song played live, with play count and rarity weight | no |
 | `GET /api/match?song_ids=12&song_ids=40` | shows ranked by match, with cached videos and notes. Optional `year_from`, `year_to`, `country`, `limit`, `offset`; returns `total` and `full_matches` for paging | no |
+| `POST /api/videos/{id}/unplayable` | hides a video the page's YouTube player couldn't play (e.g. a label blocks embedding, which the API can't tell) | no |
 | `GET /api/filters` | year range and countries (with show counts) for the filter menus | no |
 | `GET /api/shows/{id}` | one show's full setlist | no |
 | `GET /api/shows/{id}/videos` | videos of a show; searches YouTube the first time | once per show, ever |
@@ -130,7 +134,9 @@ autocomplete (arrow keys, Enter, Backspace). Results show the match, which of yo
 songs were played, notes, the full setlist, and the best video. Filter by years
 and country; results come 10 at a time with a "Load more" button and a true total.
 The URL keeps your picks and filters (`/?songs=12,40&from=2020&country=Canada`),
-so a search can be shared. The colours follow [thestrokes.com](https://www.thestrokes.com)'s
+so a search can be shared. "Load more" sends the shows already on screen
+(`exclude`) rather than an offset, since rankings shift as shows get searched.
+Each result's headline is the venue, with the date under it. The colours follow [thestrokes.com](https://www.thestrokes.com)'s
 palette. Video thumbnails only turn into
 YouTube players when clicked, which keeps the page light. Videos load
 automatically only for the top 3 un-searched results; the rest have a button,

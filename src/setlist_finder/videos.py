@@ -50,6 +50,7 @@ def show_context(setlist: Setlist) -> ShowContext:
         event_date=setlist.event_date,
         venue=venue.name if venue else None,
         city=venue.city if venue else None,
+        songs=tuple(ss.song.name for ss in setlist.songs if not ss.is_tape),
     )
 
 
@@ -72,7 +73,8 @@ def _to_youtube_video(v: Video) -> YouTubeVideo:
         published_at=v.published_at,
         duration_s=v.duration_s,
         category_id=v.category_id,
-        embeddable=v.embeddable is not False,  # None = not checked yet
+        # None = not checked yet; embed_blocked = a visitor's player couldn't play it
+        embeddable=v.embeddable is not False and not v.embed_blocked,
     )
 
 
@@ -411,6 +413,28 @@ class VideoFinder:
 
     # ---- re-scoring (free) -------------------------------------------------
 
+    def mark_unplayable(self, video_id: str) -> bool:
+        """Hide a video a visitor's player couldn't play; re-score it everywhere.
+
+        Returns False if we don't have this video.
+        """
+        video = self.session.get(Video, video_id)
+        if video is None:
+            return False
+        video.embed_blocked = True
+        yt = _to_youtube_video(video)
+        rows = self.session.scalars(
+            select(ShowVideo)
+            .where(ShowVideo.video_id == video_id)
+            .options(selectinload(ShowVideo.setlist).selectinload(Setlist.venue))
+        )
+        for row in rows:
+            result = score_video(yt, show_context(row.setlist))
+            row.score = result.score
+            row.reasons = "\n".join(result.reasons)
+        self.session.commit()
+        return True
+
     def share_related(self) -> int:
         """Score each searched show's candidates for its related shows too. Uses no quota.
 
@@ -448,7 +472,10 @@ class VideoFinder:
             for s in self.session.scalars(
                 select(Setlist)
                 .where(Setlist.id.in_(list({r.setlist_id for r in rows})))
-                .options(selectinload(Setlist.venue))
+                .options(
+                    selectinload(Setlist.venue),
+                    selectinload(Setlist.songs).selectinload(SetlistSong.song),
+                )
             )
         }
         for row in rows:

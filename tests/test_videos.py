@@ -239,3 +239,14 @@ def test_video_status_rates_videos_for_the_picked_songs(loaded):
     assert finder.video_status({SF_SHOW: ["Juicebox"]}) == {SF_SHOW: 3}  # MEH is a Juicebox clip
     assert finder.video_status({SF_SHOW: ["Hard to Explain"]}) == {SF_SHOW: 1}  # full show
     assert finder.video_status({"never-searched": ["Juicebox"]}) == {}
+
+
+def test_refresh_keeps_videos_reported_unplayable_hidden(loaded):
+    finder = VideoFinder(loaded, FakeYouTube([GOOD]))
+    finder.find(SF_SHOW)
+    assert finder.mark_unplayable("good")
+    assert finder.cached(SF_SHOW) == []
+    finder.refresh_details()  # YouTube's API still says embeddable...
+    finder.rescore()
+    assert loaded.get(Video, "good").embed_blocked is True
+    assert finder.cached(SF_SHOW) == []  # ...but the player said otherwise

@@ -263,3 +263,23 @@ def test_ranking_prefers_the_video_that_fits_your_songs(page1):
 
     assert order(one) == ["twin0001", SF_SHOW]
     assert order(two) == [SF_SHOW, "twin0001"]
+
+
+def test_load_more_with_exclude_never_repeats_or_skips(engine):
+    client = make_client(engine)
+    sid = song_id(client, "Juicebox")
+    everything = client.get("/api/match", params={"song_ids": [sid], "limit": 50}).json()
+    first = everything["results"][0]["show"]["id"]
+    rest = client.get("/api/match", params={"song_ids": [sid], "exclude": [first]}).json()
+    assert first not in [r["show"]["id"] for r in rest["results"]]
+    assert len(rest["results"]) == len(everything["results"]) - 1
+    assert rest["total"] == everything["total"]  # total still counts every match
+
+
+def test_report_unplayable_hides_the_video(engine):
+    client = make_client(engine, FakeYouTube([GOOD]))
+    assert client.get(f"/api/shows/{SF_SHOW}/videos").json()["videos"]
+    assert client.post("/api/videos/good/unplayable").status_code == 204
+    assert client.get(f"/api/shows/{SF_SHOW}/videos").json()["videos"] == []
+    assert client.post("/api/videos/nope/unplayable").status_code == 404
+    assert client.post("/api/videos/bad%20id!/unplayable").status_code == 422

@@ -125,6 +125,10 @@ class Video(Base):
     duration_s: Mapped[int | None] = mapped_column(Integer)
     category_id: Mapped[str | None] = mapped_column(String(8))  # "25" = News & Politics
     embeddable: Mapped[bool | None] = mapped_column(Boolean)  # None = not checked yet
+    # Set when a visitor's player reported it can't play here. YouTube's API can't
+    # tell (e.g. a label blocks embedding of a claimed video), only the player can.
+    # Kept apart from `embeddable` so `videos --refresh` doesn't undo it.
+    embed_blocked: Mapped[bool | None] = mapped_column(Boolean)
     fetched_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
@@ -162,3 +166,4 @@ class ShowVideo(Base):
     reasons: Mapped[str] = mapped_column(Text, default="")  # one reason per line
 
     video: Mapped[Video] = relationship()
+    setlist: Mapped[Setlist] = relationship()

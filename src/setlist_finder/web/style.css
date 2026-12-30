@@ -374,12 +374,32 @@ a:hover {
   line-height: 0.8;
 }
 
-.show-date {
+.show-title {
   margin: 0;
   font-weight: 400;
   font-size: 34px;
   line-height: 0.95;
   text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.show-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 6px;
+}
+
+/* The date as a navy stamp, so it stays easy to spot under the venue. */
+.show-date {
+  padding: 0 8px;
+  background: var(--title);
+  color: #fff;
+  font-size: 22px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .show-where {
@@ -581,6 +601,16 @@ details.setlist li.encore::before {
   border: 0;
 }
 
+.screen .fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  color: #fff;
+  text-align: center;
+}
+
 .transport {
   display: flex;
   align-items: center;
@@ -688,7 +718,7 @@ details.setlist li.encore::before {
   .titlebar__controls {
     display: none;
   }
-  .show-date {
+  .show-title {
     font-size: 28px;
   }
   .rank {

@@ -13,6 +13,11 @@ _MONTHS = [
     "january", "february", "march", "april", "may", "june",
     "july", "august", "september", "october", "november", "december",
 ]  # fmt: skip
+# Misspellings seen in real uploads, e.g. "Recorded 2nd Feburary 2002" ($2 Bill show).
+_MONTH_TYPOS = {
+    1: ["janurary", "janaury"], 2: ["feburary", "febuary", "febraury"],
+    9: ["septmber", "setember"], 11: ["novmber"], 12: ["decmber"],
+}  # fmt: skip
 
 
 def normalize(text: str) -> str:
@@ -31,7 +36,8 @@ def date_patterns(d: date) -> tuple[re.Pattern[str], ...]:
     """
     day, month, y, yy = d.day, d.month, d.year, d.year % 100
     year = f"(?:{y}|{yy:02d})"
-    name = f"(?:{_MONTHS[month - 1]}|{_MONTHS[month - 1][:3]})"
+    full = _MONTHS[month - 1]
+    name = f"(?:{'|'.join([full, full[:3], *_MONTH_TYPOS.get(month, [])])})"
     ordinal = f"0?{day}(?:st|nd|rd|th)?"
     patterns = [
         rf"\b{y} 0?{month} 0?{day}\b",  # 2022-03-25

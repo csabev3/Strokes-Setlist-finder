@@ -242,6 +242,7 @@ def create_app(
         year_from: Annotated[int | None, Query(ge=1990, le=2100)] = None,
         year_to: Annotated[int | None, Query(ge=1990, le=2100)] = None,
         country: Annotated[str | None, Query(max_length=64)] = None,
+        exclude: Annotated[list[str] | None, Query(max_length=500)] = None,
     ) -> MatchResponse:
         """Shows ranked by how well they match the picked songs, with any cached videos.
 
@@ -253,6 +254,10 @@ def create_app(
 
         Optional filters: `year_from`/`year_to` (inclusive) and `country`
         (exact name, as listed by /api/filters). Page with `offset`/`limit`.
+
+        For "load more", pass the show ids already on screen as `exclude` instead
+        of an offset: rankings shift as YouTube gets searched (a show found to have
+        no video drops), so a plain offset would repeat some shows and skip others.
         """
         if year_from is not None and year_to is not None and year_from > year_to:
             raise HTTPException(422, "year_from must not be after year_to")
@@ -281,7 +286,8 @@ def create_app(
             )
 
         everything.sort(key=rank_key, reverse=True)
-        results = everything[offset : offset + limit]
+        hidden = set(exclude or ())
+        results = [m for m in everything if m.show.id not in hidden][offset : offset + limit]
         videos = finder.cached_many([m.show.id for m in results])
         notes = song_notes(session, index, results, set(song_ids))
 
@@ -388,6 +394,21 @@ def create_app(
                     return respond(None, "Today's YouTube search quota is used up; try tomorrow.")
                 except YouTubeError as exc:
                     raise HTTPException(502, f"YouTube search failed: {exc}") from exc
+
+    @app.post("/api/videos/{video_id}/unplayable", status_code=204)
+    def report_unplayable(
+        video_id: Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{1,16}$")],
+        session: SessionDep,
+    ) -> None:
+        """The page's YouTube player said this video can't play on other sites.
+
+        YouTube's API can't tell us that in advance (e.g. a record label blocks
+        embedding of a video it claimed), so visitors' players report it, and the
+        video is hidden from then on. No login, so anyone could report a video;
+        a wrongly hidden one can be restored by clearing `videos.embed_blocked`.
+        """
+        if not VideoFinder(session).mark_unplayable(video_id):
+            raise HTTPException(404, "Video not found")
 
     # The web page. Mounted last so the /api routes above take priority.
     app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
