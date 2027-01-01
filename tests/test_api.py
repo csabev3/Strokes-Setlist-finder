@@ -367,3 +367,27 @@ def test_find_and_similar_shows(engine):
     assert client.get("/api/shows", params={"q": "nowhere"}).json() == []
     assert client.get(f"/api/shows/{SF_SHOW}/similar").json() == []  # the only show
     assert client.get("/api/shows/nope/similar").status_code == 404
+
+
+def test_match_by_spot_in_the_set(engine):
+    client = make_client(engine)
+    juicebox, encore_song = song_id(client, "Juicebox"), song_id(client, "Take It or Leave It")
+
+    def results(*positions):
+        params = {"song_ids": [juicebox, encore_song], "position": list(positions)}
+        response = client.get("/api/match", params=params)
+        assert response.status_code == 200
+        return response.json()["results"]
+
+    [opener] = results(f"{juicebox}:opener", f"{encore_song}:encore")
+    assert opener["coverage"] == 1.0 and opener["misplaced"] == []
+    [closer] = results(f"{juicebox}:closer")  # Juicebox opened, so it's missing here
+    assert closer["misplaced"] == ["Juicebox"] and "Juicebox" in closer["missing"]
+    assert closer["matched"] == ["Take It or Leave It"]
+
+
+@pytest.mark.parametrize("position", ["12", "abc:opener", "12:middle"])
+def test_match_rejects_bad_positions(engine, position):
+    client = make_client(engine)
+    params = {"song_ids": [song_id(client, "Juicebox")], "position": [position]}
+    assert client.get("/api/match", params=params).status_code == 422

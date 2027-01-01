@@ -235,3 +235,22 @@ def test_repeated_songs_make_a_setlist_less_alike():
     (first, a), (second, b) = index.similar("twice")
     assert first.id == "same" and a == 1.0  # same songs, same repeats
     assert second.id == "once" and 0 < b < 1
+
+
+def test_a_song_in_the_wrong_spot_counts_as_missing():
+    opener_show = Show(
+        id="a", event_date=date(2020, 1, 1), url="u/a", song_ids=frozenset({5, 1, 2}),
+        order=(5, 1, 2), encore=frozenset({2}),
+    )  # fmt: skip
+    closer_show = Show(
+        id="b", event_date=date(2020, 1, 2), url="u/b", song_ids=frozenset({1, 5}),
+        order=(1, 5),
+    )  # fmt: skip
+    index = SetlistIndex([opener_show, closer_show], NAMES)
+    [only] = index.match([5], positions={5: "opener"})
+    assert only.show.id == "a"
+    both = {m.show.id: m for m in index.match([5, 2], positions={5: "closer", 2: "encore"})}
+    assert both["a"].matched == ("Hard to Explain",) and both["a"].misplaced == ("Reptilia",)
+    assert both["b"].matched == ("Reptilia",) and both["b"].misplaced == ()
+    with pytest.raises(ValueError):
+        index.match([5], positions={5: "middle"})

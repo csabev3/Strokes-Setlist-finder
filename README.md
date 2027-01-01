@@ -6,7 +6,23 @@ ranked by closeness, with a YouTube video of the show when one exists.
 setlist.fm shows one concert, or one song's stats, at a time. This project pulls
 every Strokes setlist into Postgres so you can query across all of them.
 
-> **Status:** works end to end locally (pipeline, matching, videos, API, web page). Deploy is next.
+> **Status:** works end to end locally (pipeline, matching, videos, API, web page),
+> with the data in a free Neon Postgres database.
+
+![Search: Reptilia as the opener, Last Nite as the closer, plus Bad Decisions](docs/screenshots/search.png)
+
+| Show page (Austin City Limits 2025) | Song page (Ode to the Mets) |
+|---|---|
+| ![Show page with setlist, pro-shot full-show video and similar shows](docs/screenshots/show.png) | ![Song page with stats, plays per year and the best clips](docs/screenshots/song.png) |
+
+**What you can do**
+- Pick up to 10 songs and get every show ranked by how well it matches, rare songs counting more.
+- Ask for a **spot in the set** per song (the ▾ on a chip): opener, closer or encore.
+  "Reptilia · opener" only counts at shows that opened with it.
+- Filter by years, country, tour, and shows with a **full-show** or **pro-shot** video.
+- Watch the best YouTube video of each show, started at your song when the uploader timestamped it.
+- Open a **show page** (search "$2 bill" or "coachella") with its setlist, videos and
+  "Shows like this one", or a **song page** with its stats and best clips.
 
 ## How it works
 
@@ -48,7 +64,10 @@ equally well, shows whose video best fits your picks come first: with one song,
 a clip of that song, then a full show timestamped at it; with several, a full
 show. Then any video, then shows not searched yet, then shows with none.
 
-You can narrow results by year range and country (`ShowFilter`). Each result
+You can narrow results by year range, country and tour (`ShowFilter`), and ask for a
+song's **spot in the set** (`positions={12: "opener"}`: opener, closer or encore). A
+show that played it somewhere else counts as not playing it, and the result lists it
+as *misplaced*, so the page can say "Last Nite (not closer)". Each result
 also carries **notes** about your songs: setlist.fm's own notes ("Live debut",
 "First time since 2011", "Crowd request") plus ones worked out from the data
 ("only time ever played live", "most recent performance").
@@ -121,7 +140,7 @@ FastAPI app with interactive docs at `/docs`. Start it with
 | Endpoint | Returns | Uses YouTube quota? |
 |---|---|---|
 | `GET /api/songs` | every song played live, with play count and rarity weight | no |
-| `GET /api/match?song_ids=12&song_ids=40` | shows ranked by match, with cached videos and notes. Optional `year_from`, `year_to`, `country`, `limit`, `offset`; returns `total` and `full_matches` for paging | no |
+| `GET /api/match?song_ids=12&song_ids=40` | shows ranked by match, with cached videos and notes. Optional `year_from`, `year_to`, `country`, `tour`, `full_show`, `pro_shot`, `position=12:opener`, `limit`, `offset`; returns `total` and `full_matches` for paging | no |
 | `POST /api/videos/{id}/unplayable` | hides a video the page's YouTube player couldn't play (e.g. a label blocks embedding, which the API can't tell) | no |
 | `GET /api/filters` | year range and countries (with show counts) for the filter menus | no |
 | `GET /api/shows?q=coachella` | shows found by event, venue, city or year, for the search box | no |

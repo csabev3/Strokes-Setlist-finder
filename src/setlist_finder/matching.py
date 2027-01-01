@@ -14,6 +14,9 @@ For picked songs Q and a show's songs S:
     coverage = weight(Q ∩ S) / weight(Q)       # share of your picks it played
     jaccard  = weight(Q ∩ S) / weight(Q ∪ S)   # how much of the show is your picks
 
+A pick can also ask for a spot in the set ("Reptilia as the opener"). A show
+that played the song somewhere else counts as not playing it.
+
 Shows are ranked by coverage, then jaccard, then most recent. Coverage comes
 first because the question is "which shows played my songs"; plain Jaccard
 would rank a 5-song TV spot with one pick near a full concert with all of them.
@@ -26,9 +29,10 @@ import difflib
 import math
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
+from typing import Literal, get_args
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -51,6 +55,23 @@ class Show:
     event: str | None = None  # "Austin City Limits (Weekend 1)"; see Setlist.event_name
     order: tuple[int, ...] = ()  # live songs in the order played (empty if unknown)
     encore: frozenset[int] = frozenset()  # songs played in an encore
+
+
+Position = Literal["anywhere", "opener", "closer", "encore"]
+POSITIONS: tuple[str, ...] = get_args(Position)
+
+
+def played_as(show: Show, song_id: int, position: str = "anywhere") -> bool:
+    """Did this show play the song, in that spot? Opener/closer need the set order."""
+    if song_id not in show.song_ids:
+        return False
+    if position == "opener":
+        return show.order[:1] == (song_id,)
+    if position == "closer":
+        return show.order[-1:] == (song_id,)
+    if position == "encore":
+        return song_id in show.encore
+    return True
 
 
 @dataclass(frozen=True)
@@ -98,7 +119,8 @@ class Match:
     coverage: float
     jaccard: float
     matched: tuple[str, ...]
-    missing: tuple[str, ...]
+    missing: tuple[str, ...]  # includes misplaced
+    misplaced: tuple[str, ...] = ()  # played, but not in the spot you asked for
 
 
 @dataclass(frozen=True)
@@ -240,17 +262,26 @@ class SetlistIndex:
         return ids
 
     def match(
-        self, song_ids: list[int], limit: int | None = 10, where: ShowFilter | None = None
+        self,
+        song_ids: list[int],
+        limit: int | None = 10,
+        where: ShowFilter | None = None,
+        positions: Mapping[int, str] | None = None,
     ) -> list[Match]:
         """Top `limit` shows (all if None) that played at least one of the songs, best first.
 
         `where` narrows which shows count (years, country). Rarity weights still
         come from the band's whole history, so a song stays "rare" either way.
+        `positions` asks for a spot in the set per song ({12: "opener"}); a song
+        played elsewhere in the set counts as missing (and is listed as misplaced).
         """
         query = frozenset(song_ids)
         unknown = query - self.songs.keys()
         if unknown:
             raise ValueError(f"Unknown song ids: {sorted(unknown)}")
+        positions = {i: p for i, p in (positions or {}).items() if p != "anywhere"}
+        if bad := {p for p in positions.values() if p not in POSITIONS}:
+            raise ValueError(f"Unknown positions: {sorted(bad)}")
         if not query:
             return []
 
@@ -259,7 +290,10 @@ class SetlistIndex:
         for show in self.shows:
             if where is not None and not where.allows(show):
                 continue
-            shared = query & show.song_ids
+            played = query & show.song_ids
+            shared = frozenset(
+                i for i in played if played_as(show, i, positions.get(i, "anywhere"))
+            )
             if not shared:
                 continue
             shared_weight = self._weight(shared)
@@ -270,6 +304,7 @@ class SetlistIndex:
                     jaccard=shared_weight / self._weight(query | show.song_ids),
                     matched=self._names(shared),
                     missing=self._names(query - shared),
+                    misplaced=self._names(played - shared),
                 )
             )
         matches.sort(key=lambda m: (m.coverage, m.jaccard, m.show.event_date), reverse=True)
@@ -310,9 +345,9 @@ class SetlistIndex:
             shows=played,
             per_year=per_year,
             longest_gap=max(gaps, key=lambda g: g.days, default=None),
-            openers=sum(1 for s in played if s.order[:1] == (song_id,)),
-            closers=sum(1 for s in played if s.order[-1:] == (song_id,)),
-            encores=sum(1 for s in played if song_id in s.encore),
+            openers=sum(1 for s in played if played_as(s, song_id, "opener")),
+            closers=sum(1 for s in played if played_as(s, song_id, "closer")),
+            encores=sum(1 for s in played if played_as(s, song_id, "encore")),
         )
 
     def find_shows(self, query: str, limit: int = 6) -> list[Show]:

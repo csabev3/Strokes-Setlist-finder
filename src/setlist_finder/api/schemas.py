@@ -70,7 +70,10 @@ class MatchOut(BaseModel):
     jaccard: float = Field(description="Weighted overlap of picks and the whole setlist")
     song_count: int
     matched: list[str]
-    missing: list[str]
+    missing: list[str] = Field(description="Picks not played (or not in the spot asked for)")
+    misplaced: list[str] = Field(
+        default=[], description="Picks played, but not in the spot asked for (also in missing)"
+    )
     videos_searched: bool = Field(
         description="False if YouTube hasn't been searched for this show yet; "
         "call /api/shows/{id}/videos to search."

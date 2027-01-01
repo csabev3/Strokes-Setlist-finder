@@ -50,7 +50,7 @@ from setlist_finder.api.schemas import (
 )
 from setlist_finder.config import get_settings
 from setlist_finder.db import init_db, make_engine
-from setlist_finder.matching import SetlistIndex, Show, ShowFilter, SongInfo
+from setlist_finder.matching import POSITIONS, SetlistIndex, Show, ShowFilter, SongInfo
 from setlist_finder.models import Setlist, SetlistSong
 from setlist_finder.quota import DailyQuota, QuotaExceeded
 from setlist_finder.videos import VideoFinder, VideoPick, rank_for_songs
@@ -144,6 +144,19 @@ def show_out(show: Show) -> ShowOut:
         tour=show.tour,
         setlist_url=show.url,
     )
+
+
+def parse_positions(values: list[str]) -> dict[int, str]:
+    """["12:opener", "40:encore"] -> {12: "opener", 40: "encore"}; 422 if malformed."""
+    positions = {}
+    for value in values:
+        song_id, _, where = value.partition(":")
+        if not song_id.isdigit() or where not in POSITIONS:
+            raise HTTPException(
+                422, f"position must look like 12:opener (one of {', '.join(POSITIONS)})"
+            )
+        positions[int(song_id)] = where
+    return positions
 
 
 def song_notes(
@@ -293,6 +306,7 @@ def create_app(
         full_show: bool = False,
         pro_shot: bool = False,
         exclude: Annotated[list[str] | None, Query(max_length=500)] = None,
+        position: Annotated[list[str] | None, Query(max_length=MAX_PICKS)] = None,
     ) -> MatchResponse:
         """Shows ranked by how well they match the picked songs, with any cached videos.
 
@@ -302,6 +316,10 @@ def create_app(
         among equal fits), then any video, then ones
         not searched on YouTube yet, then ones known to have none; then weighted
         Jaccard; then most recent.
+
+        `position` asks for a spot in the set, one per song: `position=12:opener`
+        (opener, closer or encore). A show that played song 12 elsewhere counts as
+        not playing it.
 
         Optional filters: `year_from`/`year_to` (inclusive), `country` and `tour`
         (exact names, as listed by /api/filters). `full_show` / `pro_shot`: only shows
@@ -318,8 +336,9 @@ def create_app(
         where = ShowFilter(
             year_from=year_from, year_to=year_to, country=country or None, tour=tour or None
         )
+        positions = parse_positions(position or [])
         try:
-            everything = index.match(song_ids, limit=None, where=where)
+            everything = index.match(song_ids, limit=None, where=where, positions=positions)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
@@ -367,6 +386,7 @@ def create_app(
                     song_count=len(m.show.song_ids),
                     matched=list(m.matched),
                     missing=list(m.missing),
+                    misplaced=list(m.misplaced),
                     videos_searched=m.show.id in videos,
                     videos=[
                         video_out(p)

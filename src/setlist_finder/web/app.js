@@ -26,6 +26,7 @@ const state = {
   byId: new Map(),
   byName: new Map(), // song name -> id, for linking names to song pages
   picked: [], // song ids, in pick order
+  positions: {}, // song id -> "opener" | "closer" | "encore" (absent = anywhere)
   filters: { from: "", to: "", country: "", tour: "", full: false, pro: false },
   facets: null, // {year_min, year_max, countries}
   shownIds: [], // show ids on the page, in order (sent as "exclude" for load more)
@@ -135,6 +136,15 @@ function formatGap(days) {
 }
 
 const songIdsQuery = () => state.picked.map((id) => `song_ids=${id}`).join("&");
+
+// Where in the set a pick must be. "anywhere" is the default and isn't stored.
+const POSITIONS = ["anywhere", "opener", "closer", "encore"];
+const positionOf = (id) => state.positions[id] || "anywhere";
+const positionQuery = () =>
+  state.picked
+    .filter((id) => state.positions[id])
+    .map((id) => `&position=${id}:${state.positions[id]}`)
+    .join("");
 
 function filterQuery() {
   const params = new URLSearchParams();
@@ -249,11 +259,25 @@ function renderPicked() {
     pickedList,
     state.picked.map((id) => {
       const song = state.byId.get(id);
+      const where = positionOf(id);
       return el(
         "li",
-        { class: "chip" },
+        { class: where === "anywhere" ? "chip" : "chip chip--placed" },
         songLink(song.name, id),
+        where === "anywhere" ? null : el("span", { class: "chip__pos" }, `· ${where}`),
         song.play_count < RARE_PLAYS ? el("span", { class: "rare" }, "RARE") : null,
+        el(
+          "button",
+          {
+            type: "button",
+            class: "chip__menu-btn",
+            "aria-label": `Where in the set: ${song.name} (${where})`,
+            "aria-haspopup": "true",
+            title: "Where in the set",
+            onclick: (event) => togglePositionMenu(event.currentTarget, id),
+          },
+          "▾",
+        ),
         el(
           "button",
           { type: "button", "aria-label": `Remove ${song.name}`, onclick: () => unpick(id) },
@@ -281,7 +305,75 @@ function pick(id) {
   input.focus();
 }
 
+/**
+ * The ▾ menu on a chip: must the song be the opener, the closer, in the encore,
+ * or anywhere? A show that played it somewhere else counts as not playing it.
+ */
+function togglePositionMenu(button, id) {
+  const open = document.querySelector(".pos-menu");
+  const wasThis = open?.dataset.song === String(id);
+  closePositionMenu();
+  if (wasThis) return;
+  const choose = (where) => {
+    if (where === "anywhere") delete state.positions[id];
+    else state.positions[id] = where;
+    closePositionMenu();
+    renderPicked();
+    search();
+    pickedList.querySelector(`.chip__menu-btn[aria-label*="${CSS.escape(state.byId.get(id).name)}"]`)?.focus();
+  };
+  const menu = el(
+    "ul",
+    { class: "pos-menu", role: "menu", "data-song": String(id) },
+    POSITIONS.map((where) =>
+      el(
+        "li",
+        { role: "none" },
+        el(
+          "button",
+          {
+            type: "button",
+            role: "menuitemradio",
+            "aria-checked": String(positionOf(id) === where),
+            onclick: () => choose(where),
+          },
+          el("span", { class: "pos-menu__dot", "aria-hidden": "true" }, positionOf(id) === where ? "●" : "○"),
+          where,
+        ),
+      ),
+    ),
+  );
+  button.closest(".chip").append(menu);
+  button.setAttribute("aria-expanded", "true");
+  menu.querySelector('[aria-checked="true"]')?.focus();
+}
+
+function closePositionMenu() {
+  document.querySelector(".pos-menu")?.remove();
+  document.querySelector('.chip__menu-btn[aria-expanded="true"]')?.setAttribute("aria-expanded", "false");
+}
+
+document.addEventListener("mousedown", (event) => {
+  if (!event.target.closest(".pos-menu, .chip__menu-btn")) closePositionMenu();
+});
+document.addEventListener("keydown", (event) => {
+  const menu = document.querySelector(".pos-menu");
+  if (!menu) return;
+  if (event.key === "Escape") {
+    const chip = menu.closest(".chip");
+    closePositionMenu();
+    chip?.querySelector(".chip__menu-btn")?.focus();
+  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    const items = [...menu.querySelectorAll("button")];
+    const i = items.indexOf(document.activeElement);
+    const next = event.key === "ArrowDown" ? i + 1 : i - 1;
+    items[(next + items.length) % items.length].focus();
+  }
+});
+
 function unpick(id) {
+  delete state.positions[id];
   state.picked = state.picked.filter((x) => x !== id);
   renderPicked();
   search();
@@ -384,7 +476,7 @@ const filtersActive = () => Object.values(state.filters).some(Boolean);
 function syncUrl() {
   const url = new URL(location.href);
   const set = (key, value) => (value ? url.searchParams.set(key, value) : url.searchParams.delete(key));
-  set("songs", state.picked.join(","));
+  set("songs", state.picked.map((id) => (state.positions[id] ? `${id}:${state.positions[id]}` : id)).join(","));
   set("from", state.filters.from);
   set("to", state.filters.to);
   set("country", state.filters.country);
@@ -412,7 +504,7 @@ async function search({ more = false } = {}) {
   const exclude = state.shownIds.map((id) => `&exclude=${encodeURIComponent(id)}`).join("");
   try {
     const data = await api(
-      `/api/match?${songIdsQuery()}${filterQuery()}&limit=${RESULT_LIMIT}${exclude}`,
+      `/api/match?${songIdsQuery()}${positionQuery()}${filterQuery()}&limit=${RESULT_LIMIT}${exclude}`,
     );
     if (requestId !== state.requestId) return; // a newer search started meanwhile
     renderResults(data, more);
@@ -440,6 +532,7 @@ function showIntro() {
             class: "btn",
             onclick: () => {
               state.picked = set.map((n) => names.get(n));
+              state.positions = {};
               renderPicked();
               search();
             },
@@ -457,7 +550,9 @@ function showIntro() {
 // so browsing doesn't spend YouTube quota; the first result opens by itself.
 
 function summary(data) {
-  const where = filtersActive() ? " (with your filters)" : "";
+  const placed = state.picked.some((id) => state.positions[id]);
+  const where =
+    filtersActive() || placed ? ` (with your ${placed && !filtersActive() ? "set spots" : "filters"})` : "";
   const shows = (n) => `${n} show${n === 1 ? "" : "s"}`;
   let text;
   if (!data.total) {
@@ -590,9 +685,20 @@ function showDetails(result, pickedNames, onVideos) {
       "ul",
       { class: "songs", "aria-label": "Your songs at this show" },
       result.matched.map((name) => el("li", { class: "song hit" }, songLink(name))),
-      result.missing.map((name) =>
-        el("li", { class: "song miss" }, el("span", { class: "visually-hidden" }, "not played: "), songLink(name)),
-      ),
+      result.missing.map((name) => {
+        const misplaced = (result.misplaced || []).includes(name);
+        const asked = positionOf(state.byName.get(name));
+        return el(
+          "li",
+          {
+            class: misplaced ? "song miss misplaced" : "song miss",
+            title: misplaced ? `Played, but not as ${asked === "encore" ? "an encore" : `the ${asked}`}` : "Not played",
+          },
+          el("span", { class: "visually-hidden" }, misplaced ? "played, but not in that spot: " : "not played: "),
+          songLink(name),
+          misplaced ? el("span", { class: "song__why" }, `(not ${asked === "encore" ? "in encore" : asked})`) : null,
+        );
+      }),
     ),
     result.notes.length
       ? el(
@@ -887,7 +993,9 @@ document.addEventListener("click", (event) => {
 
 /** "Aug 2, 2003 · Austin City Limits, Austin", linking to the show's page. */
 function showLine(show) {
-  const where = [showName(show), show.city !== showName(show) && show.city].filter(Boolean).join(", ");
+  const name = showName(show);
+  // "Primavera Sound São Paulo", not "Primavera Sound São Paulo, São Paulo"
+  const where = [name, show.city && !name.includes(show.city) && show.city].filter(Boolean).join(", ");
   return el(
     "a",
     { href: `#/show/${show.id}`, class: "show-line" },
@@ -1264,11 +1372,15 @@ async function init() {
     setStatus(el("p", { class: "error" }, `> couldn't load songs: ${error.message}`));
     return;
   }
+  // songs=12:opener,40 -> picks 12 (as the opener) and 40 (anywhere)
   const fromUrl = (params.get("songs") || "")
     .split(",")
-    .map(Number)
-    .filter((id) => state.byId.has(id));
-  state.picked = [...new Set(fromUrl)].slice(0, MAX_PICKS);
+    .map((part) => part.split(":"))
+    .filter(([id]) => state.byId.has(Number(id)));
+  state.picked = [...new Set(fromUrl.map(([id]) => Number(id)))].slice(0, MAX_PICKS);
+  for (const [id, where] of fromUrl) {
+    if (POSITIONS.includes(where) && where !== "anywhere") state.positions[Number(id)] = where;
+  }
   renderPicked();
   search();
   window.addEventListener("popstate", route);
