@@ -93,23 +93,36 @@ def test_from_db_skips_tapes(session, page1):
     assert m.coverage == 1.0
 
 
-def test_filters_by_year_and_country():
+def test_filters_by_year_country_and_tour():
     from setlist_finder.matching import ShowFilter
 
-    def placed(id_, year, country):
+    def placed(id_, year, country, tour=None):
         return Show(
-            id=id_, event_date=date(year, 6, 1), url="u", song_ids=frozenset({1}), country=country
+            id=id_,
+            event_date=date(year, 6, 1),
+            url="u",
+            song_ids=frozenset({1}),
+            country=country,
+            tour=tour,
         )
 
     idx = SetlistIndex(
-        [placed("a", 2006, "Brazil"), placed("b", 2022, "Brazil"), placed("c", 2022, "Chile")],
+        [
+            placed("a", 2006, "Brazil", "First Impressions"),
+            placed("b", 2022, "Brazil", "The New Abnormal"),
+            placed("c", 2022, "Chile"),
+        ],
         {1: "Someday"},
     )
     ids = lambda where: sorted(m.show.id for m in idx.match([1], where=where))  # noqa: E731
     assert ids(ShowFilter(year_from=2020)) == ["b", "c"]
     assert ids(ShowFilter(year_to=2010)) == ["a"]
     assert ids(ShowFilter(year_from=2020, country="Brazil")) == ["b"]
-    assert idx.facets() == (2006, 2022, {"Brazil": 2, "Chile": 1})
+    assert ids(ShowFilter(tour="First Impressions")) == ["a"]
+    facets = idx.facets()
+    assert (facets.year_min, facets.year_max) == (2006, 2022)
+    assert facets.countries == [("Brazil", 2), ("Chile", 1)]
+    assert facets.tours == [("The New Abnormal", 1), ("First Impressions", 1)]  # newest first
 
 
 def test_duplicate_listings_of_one_night_are_dropped():

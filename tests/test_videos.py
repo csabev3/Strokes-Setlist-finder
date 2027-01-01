@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from setlist_finder.ingest import SetlistIngester
 from setlist_finder.models import Setlist, ShowVideo, Video
 from setlist_finder.setlistfm import SetlistPage
-from setlist_finder.videos import VideoFinder, build_query
+from setlist_finder.videos import VideoFinder, build_query, rank_for_songs, song_tier
 from setlist_finder.youtube.client import YouTubeVideo
 
 MBID = "f181961b-20f7-459e-89de-920ef03c7ed0"
@@ -250,3 +250,31 @@ def test_refresh_keeps_videos_reported_unplayable_hidden(loaded):
     finder.rescore()
     assert loaded.get(Video, "good").embed_blocked is True
     assert finder.cached(SF_SHOW) == []  # ...but the player said otherwise
+
+
+ENDS_BEFORE_ENCORE = "\n".join(
+    # Real case: "my phone gave up before the encore" (Columbia, MD 2026).
+    ["0:00 Juicebox", "3:10 Hard to Explain", "6:40 Someday", "10:05 Reptilia", "13:30 Last Nite"]
+)
+
+
+def test_songs_missing_from_a_recordings_tracklist(loaded):
+    VideoFinder(loaded, FakeYouTube([GOOD])).find(SF_SHOW)
+    loaded.get(Video, "good").description = ENDS_BEFORE_ENCORE
+    loaded.commit()
+    sv = loaded.scalar(select(ShowVideo))
+
+    [pick] = rank_for_songs([sv], ["Reptilia", "Clampdown"], event_date=date(2006, 8, 12))
+    assert pick.missing_songs == ("Clampdown",)
+    assert song_tier(pick, ["Reptilia", "Clampdown"]) == 1  # covers only some
+
+    [pick] = rank_for_songs([sv], ["Clampdown"], event_date=date(2006, 8, 12))
+    assert song_tier(pick, ["Clampdown"]) == 0  # a full show, but not of this song
+
+
+def test_a_clip_beats_a_recording_that_lacks_the_songs(loaded):
+    VideoFinder(loaded, FakeYouTube([GOOD, MEH])).find(SF_SHOW)
+    loaded.get(Video, "good").description = ENDS_BEFORE_ENCORE.replace("Juicebox", "Intro")
+    loaded.commit()
+    picks = VideoFinder(loaded).cached(SF_SHOW, songs=["Juicebox", "Clampdown"])
+    assert [p.video_id for p in picks] == ["meh", "good"]  # meh is a Juicebox clip

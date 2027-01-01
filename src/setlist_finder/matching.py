@@ -55,6 +55,7 @@ class ShowFilter:
     year_from: int | None = None
     year_to: int | None = None
     country: str | None = None
+    tour: str | None = None
 
     def allows(self, show: "Show") -> bool:
         year = show.event_date.year
@@ -62,7 +63,19 @@ class ShowFilter:
             return False
         if self.year_to is not None and year > self.year_to:
             return False
-        return self.country is None or show.country == self.country
+        if self.country is not None and show.country != self.country:
+            return False
+        return self.tour is None or show.tour == self.tour
+
+
+@dataclass(frozen=True)
+class Facets:
+    """What the filter menus can offer."""
+
+    year_min: int
+    year_max: int
+    countries: list[tuple[str, int]]  # (name, shows), most shows first
+    tours: list[tuple[str, int]]  # (name, shows), newest tour first
 
 
 @dataclass(frozen=True)
@@ -226,11 +239,21 @@ class SetlistIndex:
                 notes.append((song.name, "most recent performance"))
         return notes
 
-    def facets(self) -> tuple[int, int, Counter[str]]:
-        """Year range and show count per country, for building filter menus."""
+    def facets(self) -> Facets:
+        """Year range, countries and tours with show counts, for the filter menus."""
         years = [s.event_date.year for s in self.shows]
         countries = Counter(s.country for s in self.shows if s.country)
-        return min(years, default=0), max(years, default=0), countries
+        tours = Counter(s.tour for s in self.shows if s.tour)
+        first_show: dict[str, date] = {}
+        for s in self.shows:
+            if s.tour and (s.tour not in first_show or s.event_date < first_show[s.tour]):
+                first_show[s.tour] = s.event_date
+        return Facets(
+            year_min=min(years, default=0),
+            year_max=max(years, default=0),
+            countries=countries.most_common(),
+            tours=[(t, tours[t]) for t in sorted(tours, key=first_show.get, reverse=True)],
+        )
 
     # ---- helpers ----------------------------------------------------------
 

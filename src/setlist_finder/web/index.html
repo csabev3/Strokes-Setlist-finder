@@ -18,16 +18,56 @@
     <script src="/app.js" defer></script>
   </head>
   <body>
+    <!-- A retro "desktop": an OS bar on top, a title on the desktop itself, then
+         two windows in one centred column: search, then results as a compact list
+         (rows open in place to show songs, notes and the video). -->
+    <header class="osbar">
+      <span class="osbar__start">STROKES SETLIST FINDER</span>
+      <span class="osbar__clock" id="clock" aria-hidden="true"></span>
+    </header>
+
+    <nav class="desk-icons" aria-label="Links">
+      <button type="button" class="desk-icon" id="about-open">
+        <span class="desk-icon__img desk-icon__img--notepad" aria-hidden="true"></span>
+        About.txt
+      </button>
+      <a class="desk-icon" href="https://www.setlist.fm" target="_blank" rel="noopener">
+        <span class="desk-icon__img desk-icon__img--globe" aria-hidden="true"></span>
+        setlist.fm
+      </a>
+      <a
+        class="desk-icon"
+        href="https://github.com/csabev3/Strokes-Setlist-finder"
+        target="_blank"
+        rel="noopener"
+      >
+        <span class="desk-icon__img desk-icon__img--floppy" aria-hidden="true"></span>
+        Source code
+      </a>
+    </nav>
+
+    <!-- Side window with real numbers from the data; only on very wide screens. -->
+    <aside class="window side-window" aria-label="Stats">
+      <div class="titlebar">
+        <span class="titlebar__name">stats.exe</span>
+        <span class="titlebar__controls" aria-hidden="true"><i>_</i><i>✕</i></span>
+      </div>
+      <dl class="stats" id="stats"></dl>
+      <p class="side-tip">Tip: click a show to open it. The link keeps your search, so you can share it.</p>
+    </aside>
+
     <main class="desktop">
-      <section class="window window--hero" aria-labelledby="title">
-        <div class="titlebar titlebar--accent">
-          <span class="titlebar__name">setlist_finder.exe</span>
+      <h1 class="desk-title">
+        Strokes Setlist Finder<span class="cursor" aria-hidden="true"></span>
+      </h1>
+      <p class="desk-tagline">Pick the songs you love. Find the shows that played them.</p>
+
+      <section class="window" aria-label="Search">
+        <div class="titlebar">
+          <span class="titlebar__name">search.exe</span>
           <span class="titlebar__controls" aria-hidden="true"><i>_</i><i>□</i><i>✕</i></span>
         </div>
         <div class="window__body">
-          <h1 id="title" class="hero-title">Strokes<br />Setlist Finder<span class="cursor" aria-hidden="true"></span></h1>
-          <p class="tagline">Pick the songs you love. Find the shows that played them.</p>
-
           <div class="terminal">
             <label for="song-input" class="terminal__label">C:\STROKES\SONGS&gt;</label>
             <div class="combo">
@@ -61,13 +101,24 @@
             <label>Country
               <select id="country"><option value="">Any country</option></select>
             </label>
+            <label>Tour
+              <select id="tour"><option value="">Any tour</option></select>
+            </label>
             <button type="button" class="btn" id="reset-filters">Reset</button>
           </fieldset>
         </div>
       </section>
 
-      <section id="status" class="status" aria-live="polite"></section>
-      <ol id="results" class="results"></ol>
+      <section class="window window--results" aria-label="Results">
+        <div class="titlebar">
+          <span class="titlebar__name">results.exe</span>
+          <span class="titlebar__controls" aria-hidden="true"><i>_</i><i>□</i><i>✕</i></span>
+        </div>
+        <div class="results-screen">
+          <div id="status" class="status" aria-live="polite"></div>
+          <ol id="results" class="results"></ol>
+        </div>
+      </section>
 
       <footer class="site-footer">
         <p>
@@ -78,5 +129,30 @@
         <p>A fan project, not affiliated with The Strokes.</p>
       </footer>
     </main>
+
+    <dialog class="window dialog" id="about">
+      <div class="titlebar">
+        <span class="titlebar__name">About.txt - Notepad</span>
+        <form method="dialog" class="titlebar__controls">
+          <button class="titlebar__close" aria-label="Close">✕</button>
+        </form>
+      </div>
+      <div class="window__body">
+        <p>
+          setlist.fm shows one concert, or one song's stats, at a time. This finds the concerts
+          whose setlists best match the songs <em>you</em> pick: every Strokes setlist is stored
+          in Postgres and ranked by how many of your songs were played (rare songs count for
+          more).
+        </p>
+        <p>
+          For each show it looks for footage on YouTube, scores the results (date, venue, song
+          names, timestamps in the description) and jumps straight to your songs when it can.
+        </p>
+        <p>
+          Setlists from <a href="https://www.setlist.fm" target="_blank" rel="noopener">setlist.fm</a>
+          (non-commercial use). A fan project, not affiliated with The Strokes.
+        </p>
+      </div>
+    </dialog>
   </body>
 </html>

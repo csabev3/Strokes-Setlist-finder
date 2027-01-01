@@ -1,18 +1,17 @@
 // Strokes Setlist Finder: front end. Plain JS, no build step.
 //
 // Flow: load songs + filter options once -> user picks songs (autocomplete)
-// and optional filters -> GET /api/match -> render one "window" per show,
-// RESULT_LIMIT at a time with a "load more" button. Videos already cached
-// come with the match response; for un-searched shows we call
-// /api/shows/{id}/videos, automatically only for the first AUTO_VIDEO results
-// (each first search costs YouTube quota), and behind a button for the rest.
+// and optional filters -> GET /api/match -> render a compact row per show,
+// RESULT_LIMIT at a time with a "load more" button. Opening a row shows its
+// setlist and video; videos already cached come with the match response, and
+// for un-searched shows we call /api/shows/{id}/videos only when a row is
+// opened (a show's first search costs YouTube quota).
 //
 // Security: every piece of data is inserted with textContent / attributes via
 // el(), never innerHTML, so a strange song or video title can't inject HTML.
 
 const MAX_PICKS = 10;
 const RESULT_LIMIT = 10;
-const AUTO_VIDEO = 3;
 const RARE_PLAYS = 25; // songs played at fewer shows than this get a "rare" badge
 
 const EXAMPLES = [
@@ -25,7 +24,7 @@ const state = {
   songs: [], // [{id, name, play_count, weight}]
   byId: new Map(),
   picked: [], // song ids, in pick order
-  filters: { from: "", to: "", country: "" },
+  filters: { from: "", to: "", country: "", tour: "" },
   facets: null, // {year_min, year_max, countries}
   shownIds: [], // show ids on the page, in order (sent as "exclude" for load more)
   active: -1, // highlighted suggestion
@@ -42,6 +41,7 @@ const filterBox = $("#filters");
 const yearFrom = $("#year-from");
 const yearTo = $("#year-to");
 const countrySelect = $("#country");
+const tourSelect = $("#tour");
 
 // ---- tiny helpers -----------------------------------------------------------
 
@@ -109,29 +109,9 @@ function filterQuery() {
   if (state.filters.from) params.set("year_from", state.filters.from);
   if (state.filters.to) params.set("year_to", state.filters.to);
   if (state.filters.country) params.set("country", state.filters.country);
+  if (state.filters.tour) params.set("tour", state.filters.tour);
   const text = params.toString();
   return text ? `&${text}` : "";
-}
-
-/** A retro window: navy title bar + grey body. */
-function windowFrame(title, body, { tag = "div" } = {}) {
-  return el(
-    tag,
-    { class: "window" },
-    el(
-      "div",
-      { class: "titlebar" },
-      el("span", { class: "titlebar__name" }, title),
-      el(
-        "span",
-        { class: "titlebar__controls", "aria-hidden": "true" },
-        el("i", {}, "_"),
-        el("i", {}, "□"),
-        el("i", {}, "✕"),
-      ),
-    ),
-    el("div", { class: "window__body" }, body),
-  );
 }
 
 function setStatus(...children) {
@@ -274,14 +254,25 @@ function setupFilters(facets) {
     el("option", { value: "" }, "Any country"),
     facets.countries.map((c) => el("option", { value: c.name }, `${c.name} (${c.shows})`)),
   );
+  fill(
+    tourSelect,
+    el("option", { value: "" }, "Any tour"),
+    facets.tours.map((t) => el("option", { value: t.name }, `${t.name} (${t.shows})`)),
+  );
   yearFrom.value = state.filters.from;
   yearTo.value = state.filters.to;
   countrySelect.value = state.filters.country;
+  tourSelect.value = state.filters.tour;
   filterBox.disabled = false;
 }
 
 function onFilterChange() {
-  state.filters = { from: yearFrom.value, to: yearTo.value, country: countrySelect.value };
+  state.filters = {
+    from: yearFrom.value,
+    to: yearTo.value,
+    country: countrySelect.value,
+    tour: tourSelect.value,
+  };
   // Keep the range sensible: if "from" is after "to", move "to" up to match.
   if (state.filters.from && state.filters.to && +state.filters.from > +state.filters.to) {
     state.filters.to = state.filters.from;
@@ -293,12 +284,13 @@ function onFilterChange() {
 yearFrom.addEventListener("change", onFilterChange);
 yearTo.addEventListener("change", onFilterChange);
 countrySelect.addEventListener("change", onFilterChange);
+tourSelect.addEventListener("change", onFilterChange);
 $("#reset-filters").addEventListener("click", () => {
-  yearFrom.value = yearTo.value = countrySelect.value = "";
+  yearFrom.value = yearTo.value = countrySelect.value = tourSelect.value = "";
   onFilterChange();
 });
 
-const filtersActive = () => Boolean(state.filters.from || state.filters.to || state.filters.country);
+const filtersActive = () => Object.values(state.filters).some(Boolean);
 
 // ---- searching ----------------------------------------------------------------
 
@@ -309,6 +301,7 @@ function syncUrl() {
   set("from", state.filters.from);
   set("to", state.filters.to);
   set("country", state.filters.country);
+  set("tour", state.filters.tour);
   history.replaceState(null, "", url);
 }
 
@@ -369,7 +362,10 @@ function showIntro() {
   );
 }
 
-// ---- results --------------------------------------------------------------------
+// ---- results ----------------------------------------------------------------------
+// A compact list, like a tour-dates list: one row per show. Clicking a row opens it
+// in place (songs, notes, full setlist, video). Videos load only for opened rows,
+// so browsing doesn't spend YouTube quota; the first result opens by itself.
 
 function summary(data) {
   const where = filtersActive() ? " (with your filters)" : "";
@@ -388,12 +384,13 @@ function renderResults(data, more) {
   setStatus(el("p", {}, summary(data)));
   const pickedNames = new Set(data.songs.map((s) => s.name));
   const start = more ? state.shownIds.length : 0;
-  const cards = data.results.map((r, i) => resultCard(r, start + i + 1, pickedNames));
+  const rows = data.results.map((r, i) => resultRow(r, start + i + 1, pickedNames));
   if (more) {
     resultList.querySelector(".more")?.remove();
-    resultList.append(...cards);
+    resultList.append(...rows);
   } else {
-    fill(resultList, cards);
+    fill(resultList, rows);
+    rows[0]?.querySelector(".row__head").click(); // open the best match
   }
   state.shownIds = [...(more ? state.shownIds : []), ...data.results.map((r) => r.show.id)];
   const left = data.total - state.shownIds.length;
@@ -412,37 +409,70 @@ function renderResults(data, more) {
   }
 }
 
-function resultCard(result, rank, pickedNames) {
-  const { show } = result;
-  const place = [show.city, show.country].filter(Boolean).join(", ");
-  const percent = Math.round(result.coverage * 100);
-  const fileName = `SHOW_${String(rank).padStart(2, "0")}.EXE — ${show.date.replaceAll("-", ".")}`;
+/** The little label on the right of a row: is there a video? */
+function videoBadge(badge, result) {
+  if (result.videos_searched && result.videos.length) {
+    badge.className = "row__video row__video--yes";
+    badge.textContent = result.videos.some((v) => v.full_show) ? "▶ FULL SHOW" : "▶ VIDEO";
+  } else if (result.videos_searched) {
+    badge.className = "row__video row__video--no";
+    badge.textContent = "NO VIDEO";
+  } else {
+    badge.className = "row__video row__video--unknown";
+    badge.textContent = "VIDEO ?";
+  }
+}
 
-  const body = [
+function resultRow(result, rank, pickedNames) {
+  const { show } = result;
+  const percent = Math.round(result.coverage * 100);
+  const place = [show.city, show.country].filter(Boolean).join(", ");
+  const bodyId = `show-${show.id}`;
+  const badge = el("span");
+  videoBadge(badge, result);
+
+  const head = el(
+    "button",
+    { type: "button", class: "row__head", "aria-expanded": "false", "aria-controls": bodyId },
+    el("span", { class: "row__rank" }, String(rank).padStart(2, "0")),
+    el("time", { class: "row__date", datetime: show.date }, formatDate(show.date)),
     el(
-      "div",
-      { class: "show-head" },
-      el("span", { class: "rank", "aria-hidden": "true" }, String(rank).padStart(2, "0")),
-      el(
-        "div",
-        {},
-        // Venue as the headline ("Saturday Night Live" says more than a date),
-        // with the date right under it as a stamp.
-        el("h2", { class: "show-title" }, show.venue || show.city || "Unknown venue"),
-        el(
-          "div",
-          { class: "show-meta" },
-          el("time", { class: "show-date", datetime: show.date }, formatDate(show.date)),
-          el("span", { class: "show-where" }, place, show.tour ? ` · ${show.tour}` : ""),
-        ),
-      ),
+      "span",
+      { class: "row__where" },
+      el("span", { class: "row__venue" }, show.venue || show.city || "Unknown venue"),
+      el("span", { class: "row__place" }, place, show.tour ? ` · ${show.tour}` : ""),
     ),
     el(
-      "div",
-      { class: "meter", title: "Share of your picks played, weighted by rarity" },
-      el("div", { class: "meter-bar" }, el("div", { class: "meter-fill", style: `width: ${percent}%` })),
-      `${percent}% MATCH`,
+      "span",
+      { class: "row__match", title: "Share of your picks played, weighted by rarity" },
+      el("span", { class: "row__meter" }, el("span", { style: `width: ${percent}%` })),
+      `${percent}%`,
     ),
+    badge,
+  );
+  const body = el("div", { class: "row__body", id: bodyId, hidden: true });
+  const row = el("li", { class: "row" }, head, body);
+
+  head.addEventListener("click", () => {
+    const open = head.getAttribute("aria-expanded") !== "true";
+    head.setAttribute("aria-expanded", String(open));
+    row.classList.toggle("open", open);
+    body.hidden = !open;
+    if (open && !body.hasChildNodes()) {
+      fill(body, showDetails(result, pickedNames, (videos) => {
+        videoBadge(badge, { ...result, videos_searched: true, videos });
+      }));
+    }
+  });
+  return row;
+}
+
+/** What an opened row shows: your songs, notes and the setlist beside the video. */
+function showDetails(result, pickedNames, onVideos) {
+  const { show } = result;
+  const info = el(
+    "div",
+    { class: "details__info" },
     el(
       "ul",
       { class: "songs", "aria-label": "Your songs at this show" },
@@ -465,26 +495,21 @@ function resultCard(result, rank, pickedNames) {
           ),
         )
       : null,
+    setlistPanel(show.id, pickedNames, result.song_count),
     el(
       "div",
       { class: "links" },
       el("a", { href: show.setlist_url, target: "_blank", rel: "noopener" }, "Setlist on setlist.fm ↗"),
-      setlistDetails(show.id, pickedNames, result.song_count),
     ),
-    videoSection(result, rank),
-  ];
-  return windowFrame(fileName, body, { tag: "li" });
+  );
+  return el("div", { class: "details" }, info, videoSection(result, onVideos));
 }
 
-function setlistDetails(showId, pickedNames, songCount) {
-  const details = el("details", { class: "setlist" }, el("summary", {}, `Tracklist (${songCount})`));
-  details.addEventListener("toggle", async () => {
-    if (!details.open || details.dataset.loaded) return;
-    details.dataset.loaded = "1";
-    const list = el("ol", {}, el("li", { class: "encore" }, "loading…"));
-    details.append(list);
-    try {
-      const data = await api(`/api/shows/${encodeURIComponent(showId)}`);
+/** The show's full setlist, your picks highlighted. Loaded when the row opens. */
+function setlistPanel(showId, pickedNames, songCount) {
+  const list = el("ol", { class: "setlist" }, el("li", { class: "encore" }, "loading…"));
+  api(`/api/shows/${encodeURIComponent(showId)}`)
+    .then((data) => {
       const rows = [];
       let inEncore = false;
       for (const song of data.songs) {
@@ -497,50 +522,32 @@ function setlistDetails(showId, pickedNames, songCount) {
         );
       }
       fill(list, rows);
-    } catch (error) {
-      fill(list, el("li", { class: "encore" }, `couldn't load: ${error.message}`));
-    }
-  });
-  return details;
+    })
+    .catch((error) => fill(list, el("li", { class: "encore" }, `couldn't load: ${error.message}`)));
+  return el("div", { class: "setlist-box" }, el("h3", {}, `Setlist (${songCount} songs)`), list);
 }
 
 // ---- videos ---------------------------------------------------------------------
 
-function videoSection(result, rank) {
+function videoSection(result, onVideos) {
   const box = el("div", { class: "videos" });
-  if (result.videos_searched) {
-    renderVideos(box, result.videos, result.matched);
-  } else if (rank <= AUTO_VIDEO) {
-    // Search when the window scrolls into view, not before.
-    box.textContent = "> looking for videos…";
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) {
-        observer.disconnect();
-        loadVideos(box, result.show.id, result.matched);
-      }
-    });
-    observer.observe(box);
-  } else {
-    fill(
-      box,
-      el(
-        "button",
-        { type: "button", class: "btn", onclick: () => loadVideos(box, result.show.id, result.matched) },
-        "Search YouTube",
-      ),
-    );
-  }
+  if (result.videos_searched) renderVideos(box, result.videos, result.matched);
+  else loadVideos(box, result.show.id, result.matched, onVideos); // opened = wants to see it
   return box;
 }
 
-async function loadVideos(box, showId, matched) {
-  fill(box, "> searching youtube…");
+async function loadVideos(box, showId, matched, onVideos) {
+  fill(box, el("p", { class: "video-note" }, "> searching youtube…"));
   try {
     const data = await api(`/api/shows/${encodeURIComponent(showId)}/videos?${songIdsQuery()}`);
-    if (!data.searched) fill(box, `> ${data.note || "videos aren't available right now."}`);
-    else renderVideos(box, data.videos, matched);
+    if (!data.searched) {
+      fill(box, el("p", { class: "video-note" }, `> ${data.note || "videos aren't available right now."}`));
+      return;
+    }
+    renderVideos(box, data.videos, matched);
+    onVideos?.(data.videos);
   } catch (error) {
-    fill(box, `> couldn't search youtube: ${error.message}`);
+    fill(box, el("p", { class: "video-note" }, `> couldn't search youtube: ${error.message}`));
   }
 }
 
@@ -549,7 +556,7 @@ function renderVideos(box, videos, matched, skipped = 0) {
     ? el("p", { class: "video-note" }, `> skipped ${skipped} video(s) YouTube won't play outside its site.`)
     : null;
   if (!videos.length) {
-    fill(box, skipped ? note : "> no video of this show found on youtube.");
+    fill(box, note, el("div", { class: "no-video" }, "No video of this show found on YouTube."));
     return;
   }
   const [best, ...others] = videos;
@@ -580,6 +587,12 @@ function renderVideos(box, videos, matched, skipped = 0) {
 function videoNote(video, matched) {
   if (video.start_s != null && video.start_label) {
     return `Starts at ${video.start_label} (${formatTime(video.start_s)}).`;
+  }
+  const missing = video.missing_songs || [];
+  if (missing.length) {
+    const have = matched.length - missing.length;
+    return `Not in this recording: ${missing.join(", ")}` +
+      (have ? ` (it has ${have} of your songs).` : " (not in its tracklist).");
   }
   if (!video.full_show) return null;
   if (matched.length === 1) {
@@ -698,7 +711,36 @@ function mediaPlayer(video, matched, onUnplayable) {
 
 // ---- start --------------------------------------------------------------------------
 
+/** Fill the stats.exe side window with a few numbers from the data. */
+function showStats(songs, facets, health) {
+  const byPlays = [...songs].sort((a, b) => b.play_count - a.play_count);
+  const most = byPlays[0];
+  const rarest = byPlays.filter((s) => s.play_count === 1);
+  const row = (label, value) => [el("dt", {}, label), el("dd", {}, value)];
+  fill(
+    $("#stats"),
+    row("Shows", String(health.shows)),
+    row("Years", `${facets.year_min}–${facets.year_max}`),
+    row("Songs played live", String(health.songs)),
+    most ? row("Most played", `${most.name} (${most.play_count})`) : null,
+    rarest.length ? row("Played only once", `${rarest.length} songs`) : null,
+    row("Countries", String(facets.countries.length)),
+  );
+}
+
+function startClock() {
+  const clock = $("#clock");
+  const tick = () => {
+    clock.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  };
+  tick();
+  setInterval(tick, 30_000);
+}
+
+$("#about-open").addEventListener("click", () => $("#about").showModal());
+
 async function init() {
+  startClock();
   setStatus(el("p", {}, "> loading songs…"));
   // Restore a shared link like /?songs=12,40&from=2020&country=Brazil
   const params = new URL(location.href).searchParams;
@@ -706,11 +748,17 @@ async function init() {
     from: params.get("from") || "",
     to: params.get("to") || "",
     country: params.get("country") || "",
+    tour: params.get("tour") || "",
   };
   try {
-    const [songs, facets] = await Promise.all([api("/api/songs"), api("/api/filters")]);
+    const [songs, facets, health] = await Promise.all([
+      api("/api/songs"),
+      api("/api/filters"),
+      api("/api/health"),
+    ]);
     state.songs = songs;
     setupFilters(facets);
+    showStats(songs, facets, health);
   } catch (error) {
     setStatus(el("p", { class: "error" }, `> couldn't load songs: ${error.message}`));
     return;

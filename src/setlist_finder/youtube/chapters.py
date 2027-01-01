@@ -62,6 +62,15 @@ def is_show_compilation(chapters: list[Chapter]) -> bool:
     return sum(1 for c in chapters if _ANY_DATE.search(c.label)) >= 2
 
 
+# This many song chapters reads as the video's full tracklist, so a song missing
+# from it isn't in the video (e.g. a phone that died before the encore).
+TRACKLIST_MIN = 5
+
+
+def is_tracklist(chapters: list[Chapter]) -> bool:
+    return len(chapters) >= TRACKLIST_MIN and not is_show_compilation(chapters)
+
+
 def chapter_for_show(chapters: list[Chapter], event_date: date) -> Chapter | None:
     patterns = date_patterns(event_date)
     return next((c for c in chapters if any(p.search(normalize(c.label)) for p in patterns)), None)

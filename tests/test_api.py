@@ -179,6 +179,7 @@ def test_filters_endpoint_and_match_filters(engine):
         "year_min": 2006,
         "year_max": 2006,
         "countries": [{"name": "United States", "shows": 1}],
+        "tours": [{"name": "First Impressions of Earth", "shows": 1}],
     }
     sid = song_id(client, "Juicebox")
     hit = client.get("/api/match", params={"song_ids": [sid], "country": "United States"})

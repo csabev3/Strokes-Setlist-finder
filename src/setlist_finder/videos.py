@@ -28,6 +28,7 @@ from setlist_finder.youtube.chapters import (
     chapter_for_show,
     chapter_for_song,
     is_show_compilation,
+    is_tracklist,
     parse_chapters,
 )
 from setlist_finder.youtube.client import YouTubeClient, YouTubeVideo
@@ -93,6 +94,8 @@ class VideoPick:
     start_s: int | None = None  # where the player should start, if we know
     start_label: str | None = None  # what's at start_s, e.g. "Killing Lies"
     song_moments: tuple[SongMoment, ...] = field(default=())  # chapters for picked songs
+    # Picked songs absent from the video's own tracklist (only known when it has one)
+    missing_songs: tuple[str, ...] = field(default=())
 
     # Shortcuts so a pick can be used like the ShowVideo it wraps.
     @property
@@ -121,6 +124,9 @@ def pick_video(sv: ShowVideo, songs: list[str], event_date: date | None) -> Vide
             if chapter := chapter_for_song(chapters, song):
                 moments.append(SongMoment(song, chapter.start_s))
 
+    found = {m.song for m in moments}
+    missing = tuple(s for s in songs if s not in found) if is_tracklist(chapters) else ()
+
     start_s = start_label = None
     if len(songs) == 1 and moments:
         start_s, start_label = moments[0].start_s, moments[0].song
@@ -132,6 +138,7 @@ def pick_video(sv: ShowVideo, songs: list[str], event_date: date | None) -> Vide
         start_s=start_s,
         start_label=start_label,
         song_moments=tuple(sorted(moments, key=lambda m: m.start_s)),
+        missing_songs=missing,
     )
 
 
@@ -146,17 +153,24 @@ def song_tier(pick: VideoPick, songs: list[str]) -> int:
     1 song:   3 a clip of that song; 2 a video we can start at that song (a
               chapter timestamp); 1 a full show (it's in there somewhere); 0 other.
     2+ songs: 3 a full show with your songs timestamped; 2 a full show, since one
-              video covers them all; 1 a clip naming one of the songs; 0 other.
+              video covers them all; 1 a clip naming one of the songs, or a
+              recording whose tracklist has only some of them; 0 other.
+
+    A "full show" whose own tracklist lacks your songs (say it stops before the
+    encore) doesn't count as covering them.
     """
+    complete = pick.full_show and not pick.missing_songs
     if len(songs) >= 2:
-        if pick.full_show:
+        if complete:
             return 3 if pick.song_moments else 2
-        return 1 if _names_a_song(pick, songs) else 0
+        if pick.song_moments or _names_a_song(pick, songs):
+            return 1
+        return 0
     if _names_a_song(pick, songs) and not pick.full_show:
         return 3
     if pick.start_s is not None:
         return 2
-    return 1 if pick.full_show else 0
+    return 1 if complete else 0
 
 
 def rank_for_songs(

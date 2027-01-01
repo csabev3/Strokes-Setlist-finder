@@ -29,11 +29,11 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from setlist_finder import STROKES_MBID
 from setlist_finder.api.schemas import (
-    CountryCount,
     Filters,
     Health,
     MatchOut,
     MatchResponse,
+    NameCount,
     SetlistSongOut,
     ShowDetail,
     ShowOut,
@@ -122,6 +122,7 @@ def video_out(pick: VideoPick) -> VideoOut:
         start_s=pick.start_s,
         start_label=pick.start_label,
         song_moments=[SongMomentOut(song=m.song, start_s=m.start_s) for m in pick.song_moments],
+        missing_songs=list(pick.missing_songs),
         reasons=pick.show_video.reasons.splitlines(),
     )
 
@@ -224,12 +225,13 @@ def create_app(
 
     @app.get("/api/filters", response_model=Filters)
     def filters(index: IndexDep) -> Filters:
-        """Year range and countries (with show counts), for the filter menus."""
-        year_min, year_max, countries = index.facets()
+        """Year range, countries and tours (with show counts), for the filter menus."""
+        facets = index.facets()
         return Filters(
-            year_min=year_min,
-            year_max=year_max,
-            countries=[CountryCount(name=n, shows=c) for n, c in countries.most_common()],
+            year_min=facets.year_min,
+            year_max=facets.year_max,
+            countries=[NameCount(name=n, shows=c) for n, c in facets.countries],
+            tours=[NameCount(name=n, shows=c) for n, c in facets.tours],
         )
 
     @app.get("/api/match", response_model=MatchResponse)
@@ -242,6 +244,7 @@ def create_app(
         year_from: Annotated[int | None, Query(ge=1990, le=2100)] = None,
         year_to: Annotated[int | None, Query(ge=1990, le=2100)] = None,
         country: Annotated[str | None, Query(max_length=64)] = None,
+        tour: Annotated[str | None, Query(max_length=255)] = None,
         exclude: Annotated[list[str] | None, Query(max_length=500)] = None,
     ) -> MatchResponse:
         """Shows ranked by how well they match the picked songs, with any cached videos.
@@ -252,8 +255,8 @@ def create_app(
         not searched on YouTube yet, then ones known to have none; then weighted
         Jaccard; then most recent.
 
-        Optional filters: `year_from`/`year_to` (inclusive) and `country`
-        (exact name, as listed by /api/filters). Page with `offset`/`limit`.
+        Optional filters: `year_from`/`year_to` (inclusive), `country` and `tour`
+        (exact names, as listed by /api/filters). Page with `offset`/`limit`.
 
         For "load more", pass the show ids already on screen as `exclude` instead
         of an offset: rankings shift as YouTube gets searched (a show found to have
@@ -261,7 +264,9 @@ def create_app(
         """
         if year_from is not None and year_to is not None and year_from > year_to:
             raise HTTPException(422, "year_from must not be after year_to")
-        where = ShowFilter(year_from=year_from, year_to=year_to, country=country or None)
+        where = ShowFilter(
+            year_from=year_from, year_to=year_to, country=country or None, tour=tour or None
+        )
         try:
             everything = index.match(song_ids, limit=None, where=where)
         except ValueError as exc:

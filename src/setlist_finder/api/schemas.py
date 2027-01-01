@@ -36,6 +36,9 @@ class VideoOut(BaseModel):
     song_moments: list[SongMomentOut] = Field(
         default=[], description="Timestamps of your picked songs, from the description"
     )
+    missing_songs: list[str] = Field(
+        default=[], description="Your picked songs absent from the video's own tracklist"
+    )
     reasons: list[str]
 
 
@@ -97,7 +100,7 @@ class VideosResponse(BaseModel):
     note: str | None = None
 
 
-class CountryCount(BaseModel):
+class NameCount(BaseModel):
     name: str
     shows: int
 
@@ -105,7 +108,8 @@ class CountryCount(BaseModel):
 class Filters(BaseModel):
     year_min: int
     year_max: int
-    countries: list[CountryCount] = Field(description="Most shows first")
+    countries: list[NameCount] = Field(description="Most shows first")
+    tours: list[NameCount] = Field(description="Newest tour first")
 
 
 class Health(BaseModel):
