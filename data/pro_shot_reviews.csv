@@ -1,0 +1,286 @@
+# Videos checked by eye (frames at 25/50/75%) for pro-shot footage: festival/TV
+# cameras, broadcast overlays, several camera angles. yes / no / unsure (left to
+# the automatic guess). Apply with: python -m setlist_finder pro-shot --file <this>
+video_id,pro_shot,title,channel
+t8iFjXydVOg,yes,The Adults Are Talking - The Strokes (Corona Capital 2026),ProyectK
+OR8g028EU6c,yes,The Strokes   Lollapalooza Brasil 2017 (Full Concert),Emerson Barros
+W5yHViMmwQQ,yes,"The Strokes ""You only live Once"" [Roskilde Festival 2022]",Bo Retzner
+ORQ11DJbN-g,yes,The Strokes -  Lollapalooza Chile 2022 1080p60,Estewrok XPG
+gl60EJRIYMo,yes,The Strokes - Barely Legal (HD Video),The Strokes
+DYcTZOjhdi4,yes,The Strokes - Corona Capital 2026,Le Indiependence Mx
+bQQxmKBeaLk,yes,The Strokes - Corona Capital Guadalajara 2022 HD,World Music Festivals
+FE_Q6y2T2jU,yes,"The Strokes - Corona Capital Guadalajara, Valle VFG, Guadalajara, Mexico (May 21, 2022) HDTV",Exelixis * FESTIVAL (+ PLUS) * BLUE
+Fgm5-09tXiw,yes,The Strokes - Going Shopping (Live from SNL),The Strokes
+yIeiKRSFMjo,yes,"The Strokes - Hard to Explain (Live at Roskilde Festival, July 2nd, 2022)",mathiasnielsen66
+7WL4pJ5w1_Y,yes,The Strokes - Last Nite (Ao Vivo) | Primavera Sound 2026 | Música Multishow,Música Multishow
+NVowBqdnlSg,yes,The Strokes - Live at MTV $2 Dollar Bill Concert 2002 [Full] [HQ],gigarchive
+NfirO-V8zFA,yes,The Strokes - Live in Mexico City 2026,Moises
+r6xrOaqDL-Y,yes,"The Strokes - Lollapalooza Brasil, Autódromo de Interlagos, São Paulo (Mar 25, 2022) * REVISION *",Exelixis * FESTIVAL (+ PLUS) * BLACK
+4rL-kp6tESo,yes,The Strokes - Lonely in the Future (Live from SNL),The Strokes
+yonbczUNMlw,yes,The Strokes - Lonely in the Future (SNL Live) - Subtitulada en español - lyrics,Kylian Dash
+JFWYAClVb7w,yes,The Strokes - Lonely in the Future Corona Capital 2026 Mexico City,C Collins
+lcmnlw0_sv0,yes,"The Strokes - May 25, 2002 - (New Unseen Footage) - HFStival - RFK Stadium - Washington, D.C.",The End Of Grunge Music
+WdX3hG_9YVg,yes,The Strokes - Oblivius - Live at Coachella 18 April 2026,bilmem video
+KJWWMTQxPyE,yes,The Strokes - Ode To The Mets (Live SS Japón 2026),HM4 - OFICIAL ▫️
+5a0qL8BDc4E,yes,The Strokes - Ode To The Mets- Live Coachella 18.04.2026,bilmem video
+xr3aTmSn5Gw,yes,The Strokes - Outside Lands Music & Arts Festival 2021 HD,World Music Festivals CH5
+Vb9Nu0waj_I,yes,The Strokes - The Adults Are Talking (Live SNL) Full HD,Razvan Robu
+Qewxpq3b8Fk,yes,The Strokes 4K : Bad Decisions LIVE on SNL #thestrokes,VISUALIZER LUNATIX
+G-h5ClZVwOQ,yes,THE STROKES @ CORONA CAPITAL 2026 (FULL CONCERT),Isaac Silva
+A7k-j7HmURg,yes,THE STROKES: GOING SHOPPING (LIVE) - SNL: WALTON GOGGINS:,Sweetness Sandoval
+B8SFxP_7qjc,yes,THE STROKES: LONELY IN THE FUTURE (LIVE) - SNL,Minecraft Creeper
+tD2s5jk1lfU,unsure,The Strokes - Automatic Stop – Live in San Francisco,AdmiralNeeda
+15jGdwhlhG8,unsure,The Strokes - Hard to Explain – Live in San Francisco,AdmiralNeeda
+tny0Y6o06cQ,unsure,The Strokes - Killing Lies live (2005-2006 Tour),Split Ends
+7rV8Tqudis4,unsure,"The Strokes - Live at United Center, Chicago, IL 6/17/26",Moises
+YUZr82sDmBI,unsure,The Strokes - Ode to the Mets – Live in San Francisco,AdmiralNeeda
+aIULjQe3Rio,unsure,The Strokes - Reptilia – Live in San Francisco,AdmiralNeeda
+uJ2bi7JmLH8,unsure,The Strokes - Selfless – Live in San Francisco,AdmiralNeeda
+lOLaSJfvfQs,unsure,The Strokes - Someday – Live in San Francisco,AdmiralNeeda
+WzHTFewiZw0,unsure,The Strokes - Take it Or Leave It (Rosendal Garden Party 2022 - Stockholm / Sweden),Emerson Barros
+k3buT_dWw34,unsure,The Strokes - The Adults Are Talking – Live in San Francisco,AdmiralNeeda
+yR23XFuOwhM,unsure,The Strokes - Under Cover of Darkness ( Rosendal Garden Party 2022 - Stockholm / Sweden),Emerson Barros
+OtJw7HY-sJo,unsure,The Strokes [Live at Crocodile Cafe 2001-08-11],Darksider2000
+D30Eis2b21A,unsure,The Strokes Corona Capital 22 de Noviembre 2026,Kristopher Luna Ruiz
+SAC6rluDGpo,unsure,"The Strokes: Reality Awaits Tour (Columbia, MD: June 2026)",Clem Everett
+xFh59-Oi5sM,no,"""12:51"" The Strokes@Merriweather Post Pavilion Columbia, MD 6/27/26",Jim Powers
+5JjBY3tvWec,no,"""Juicebox"" The Strokes@Merriweather Post Pavilion Columbia, MD 6/27/26",Jim Powers
+k8-ojBpIWOU,no,"""Reptilia"" The Strokes@Merriweather Post Pavilion Columbia, MD 6/27/26",Jim Powers
+ymR7x3DujuY,no,"""Take It or Leave It"" The Strokes@Merriweather Post Pavilion Columbia, MD 6/27/26",Jim Powers
+cjXvJUCqiRw,no,"""Take It or Leave It"" The Strokes@Sea Hear Now Festival Asbury Park, NJ 9/20/26",Jim Powers
+VtZDO41BXM0,no,*Is This It*The Strokes *(Live @Lollapalooza Argentina 2017),Nayla Segovia
+p9YrCBpR1Lc,no,*Someday* The Strokes*(Live @Lollapalooza Argentina 2017),Nayla Segovia
+w0j1IUAoT0w,no,"AOC and Maya Wiley rocking out to the Strokes - Hard to Explain - June 12, 2021",Pat Hu
+R3nmvs7BAfo,no,"ask me anything ❤ the strokes ❤ capitol theatre, port chester, ny ❤ 5-31-16",shadysides
+ArEWcSPOg78,no,"Automatic Stop by The Strokes @ Lollapalooza 2017 Hipódromo de San Isidro, Argentina",Carla Rossi
+LxoyLtM_OeM,no,Bad Decisions - The Strokes NYE in April,Destinee
+FdEdd21C_z4,no,"Bad Decisions - The Strokes | Blossom Music Center, Cuyahoga Falls | 6-19-2026 | Reality Awaits Tour",Max Tetsoshvili
+tccjfV4rqyA,no,Bringing in 2022/Take It Or Leave It - The Strokes NYE in April,Destinee
+PdhT6QhoMEE,no,Electricityscape - The Strokes NYE in April,Destinee
+Bxknhr95TPw,no,Electricityscape ⚡️- The Strokes - Live @ Barclays Center 4/6/2022 #thestrokes #shorts #livemusic,Lunar Surface
+jI7_rct0PQU,no,Eternal Summer - The Strokes Barclays Center April 2022,Chris Johnson
+hwk2V7_qEO4,no,Fallacy (improvisation) - The Strokes at Victoria Park (25 August 2023),Greeny Queeny
+I3x7bMNd9qE,no,Falling Out Of Love - The Strokes Pine Knob 6/15/2026,doobler
+wA0rXoUYMcU,no,"Falling Out Of Love - The Strokes | Blossom Music Center, Cuyahoga Falls | 06-19-26 | Reality Awaits",Max Tetsoshvili
+lkyky-_bhlY,no,Going Shopping - The Strokes @PrimaveraSound São Paulo 2026,ShowMe!
+XfedslzqX_Q,no,"Gratisfaction - The Strokes (Boston, MA, 2026) (4K HDR)",Ross McAllister
+i2Yf9tOe8-o,no,Hard to Explain - The Strokes Barclays Center 04/06/2022,Jessi Rettberg
+-RblCKupILc,no,"Hard to Explain - The Strokes | Blossom Music Center, Cuyahoga Falls | 6-19-26 | Reality Awaits Tour",Max Tetsoshvili
+iY6-EIn1Nyk,no,If you ever wondered how @thestrokes sound from the cheap seats. United Center 6/17/26,Moni 
+G9JxlMacrSU,no,"Is This It by The Strokes @ Lollapalooza 2017 Hipódromo de San Isidro, Argentina",Carla Rossi
+HZrr0it85mU,no,Juicebox - The Strokes Barclays Center 04/06/2022,Jessi Rettberg
+4UrtwP2Ads8,no,"juicebox ❤ the strokes ❤ capitol theatre, port chester, ny ❤ 5-31-16",shadysides
+Q3vatExVxIc,no,"Killing Lies - The Strokes, Pine Knob Clarkston, MI 2026 #detroit",Vintage Local Scene
+iePq6EnhQsg,no,Last Nite - The Strokes (Live at RBC Amphitheatre),Justin
+Y5yf-fC59j0,no,"Last Nite - The Strokes | Blossom Music Center, Cuyahoga Falls | Jun 19, 2026 | Reality Awaits Tour",Max Tetsoshvili
+xhHvv270hsE,no,"Last Nite - The Strokes, Pine Knob Clarkston, MI 2026 #detroit",Vintage Local Scene
+4n3Xy1V6o0c,no,Life Is Simple in the Moonlight (Alternate Intro) — The Strokes (Live from The Warfield 2026),Miguel Soria
+aewxSatz_Iw,no,"LIVE! Call it Fate, Call it Karma - The Strokes, Pine Knob Clarkston, MI 2026 #detroit",Vintage Local Scene
+E8LLiUZZKzM,no,LollaBR2017 - The Strokes - 01,Rafael
+vxrw9yGRYos,no,LollaBR2017 - The Strokes - 02,Rafael
+_2K69fP8NpQ,no,LollaBR2017 - The Strokes - 03,Rafael
+dGPrPdF67rY,no,LollaBR2017 - The Strokes - 04,Rafael
+PEUGUqDoWq8,no,New Intro - Life is Simple in the Moonlight - The Strokes @ United Center June 17 2026,Lorena Torres
+86FhZpCIjs8,no,"New York City Cops by The Strokes @ Lollapalooza 2017 Hipódromo de San Isidro, Argentina",Carla Rossi
+TeYfNPZjkTk,no,Nobody listens to techno … #moby #musicfestival #googoodolls #thestrokes,Kate Eckman
+5T-h70_7etk,no,"Ode to the Mets - The Strokes | Blossom Music Center, Cuyahoga Falls | Jun 19, 2026 | Reality Awaits",Max Tetsoshvili
+Eg9w0dzkg9I,no,One Way Trigger - The Strokes - Reality Awaits Tour - Toronto 2026,Tasha
+tkktpB9zPXQ,no,Reptilia - The Strokes NYE in April,Destinee
+bdpJ7Hn9nWM,no,"Reptilia by The Strokes @ Lollapalooza 2017 Hipódromo de San Isidro, Argentina",Carla Rossi
+95upH1cT4MU,no,Reptilia The Strokes @ United Center 2026,Lorena Torres
+yJ6K5LQ43HQ,no,"reptilia ❤ the strokes ❤ capitol theatre, port chester, ny ❤ 5-31-16",shadysides
+IK6FQWoddWA,no,Selfless - The Strokes NYE in April,Destinee
+ElVV33ogvm0,no,"Selfless - The Strokes | Blossom Music Center, Cuyahoga Falls | Jun 19, 2026 | Reality Awaits Tour",Max Tetsoshvili
+HFmC-Mp9wAA,no,"someday  ❤ the strokes ❤ capitol theatre, port chester, ny ❤ 5-31-16",shadysides
+X1WxERpdY8k,no,Someday - The Strokes - Live Guadalajara 2022,Edgar Medina
+uc2FU3BxI_Y,no,someday - the strokes - merriweather post pavilion columbia md - 06.27.26,amber g
+pdrgXq1RwJ0,no,"Someday - The Strokes | Blossom Music Center, Cuyahoga Falls | Jun 19, 2026 | Reality Awaits Tour",Max Tetsoshvili
+pZCY_Rh3x5o,no,"Someday - The Strokes, Pine Knob Clarkston, MI 2026 #detroit",Vintage Local Scene
+d0nc4jHHcNY,no,"Someday - The Strokes. Live at All Points East, Victoria Park, London. 25/08/23",grapegirl
+stqbCA2k06s,no,Strokes - Eletricityscape - Lollapalooza - Interlagos - 26/03/2017,Shows e Músicas
+otV51iCKZG4,no,Strokes @ Primavera Sound São Paulo 2026 (5.12.2026),Alexandre Matias
+aH8yujbNX2g,no,Strokes Ithaca Cornell Concert,pearlmode
+5GjX5WTgJmQ,no,strokes play Last Nite at Chicago United center.,Flash Delirium
+NUmioW7EFOM,no,Take it or Leave It - The Strokes -  Live Guadalajara 2022,Edgar Medina
+C75j1XY46CY,no,The Adults Are Talking - The Strokes (Live at RBC Amphitheatre),Justin
+3rrobvKFiYM,no,"The Adults are Talking - The Strokes Philadelphia June 26, 2026",Jose Hernandez
+401-40qUHwU,no,The Adults Are Talking - The Strokes | Blossom Music Center | 06-19-2026 | Reality Awaits Tour,Max Tetsoshvili
+uwj-B03nMxk,no,The Strokes  - Reptilia - Port Chester Ny 5/31/16,Cody Smyth
+wlv0T3dn_gw,no,"The Strokes ""15 Minutes"" Live *FROM THE PIT* 08-19-2023 Forest Hills Stadium NYC 4K",Smshn🎃Pmpkn
+AVtO2OF6HUM,no,"The Strokes ""Hard to Explain"" Live at Outside Lands - Golden Gate Park in San Francisco, CA 10/29/21",Hellcat Suzie
+8IJ6eWw3XXA,no,"The Strokes ""Reptilia"" Rosendals Trädgård, Stockholm, 8th June 2022 #shorts #strokes",Live from Stockholm
+sq3QvKviMvk,no,"The Strokes -  What Ever Happened? (Corona Capital Guadalajara 2022, Valle VFG)",Iammadeofchalk
+900JOyDAQFE,no,"The Strokes - ""15 Minutes"" Live (First time since '06) Forest Hills Stadium, Queens, NYC [8/19/23]",jayou521
+bbghu2cPPV8,no,"The Strokes - ""Hard to Explain"" - Lollapalooza Argentina 2017",rodrigoafp
+UGJrhDvILuA,no,"The Strokes - ""Hard to Explain"" - Primavera Sound SP, 05-12-2026",Márcio Padrão
+LEaKxS7G5P0,no,"The Strokes - ""Hard To Explain"" - Sea.Hear.Now  -Asbury Park, NJ - 9/20/26",Sammy Steinlight
+p7rBtEjsmdc,no,"The Strokes - ""Heart in a Cage"" - Primavera Sound SP, 05-12-2026",Márcio Padrão
+Dm6yw8GDE9Q,no,"The Strokes - ""You Only Live Once"" Live at Forest Hills Stadium, Queens, NYC [8/19/23]",jayou521
+QDErYwZ9iGc,no,The Strokes - 'Bad Decisions' (Live),rocket mic
+xko0jF-QHIw,no,The Strokes - 01 Ize of the World - TD Garden Boston MA June 23rd 2026,Steve's Concert Corner
+nF3k_We1q_M,no,The Strokes - 08 Ode to the Mets - TD Garden Boston MA June 23rd 2026,Steve's Concert Corner
+UOD2ggtq60o,no,"The Strokes - 15 Minutes Live at Forest Hills Stadium, Queens NY 08.19.23",Ariel Oster
+IOfxVJa_4kI,no,The Strokes - 17 Last Nite - TD Garden Boston MA June 23rd 2026,Steve's Concert Corner
+mU0HM0_jHQ8,no,The Strokes - Ask Me Anything - Live at The Capitol Theatre 5/31/2016,jrosa1251
+1Fkv8arhTaE,no,The Strokes - Ask Me Anything @Forest Hills Stadium NYC 8/19/23,Juan Carlos
+0O-a0ypidAQ,no,The Strokes - Automatic Stop @ Lollapalooza Argentina (1/4/17),Yuli Portillo
+E63dOpS-eEU,no,The Strokes - Bad decisions (Live at Irvin Plaza NYC 06/12/21),javier alvizar
+EfBWnz2f7pM,no,"The Strokes - Bad Decisions (Live, Rosendal Garden Party, Stockholm - 2022-06-08)",Edvin Arleskär
+yyN1rmpGWg0,no,The Strokes - Bad Decisions - Live at TD Garden Boston - 6/23/2026,Spender’s Concert Videos
+89G1CJFh92Y,no,The Strokes - Bad Decisions @ TD Garden l Boston MA l 6/23/2026,Matt Settipani
+nWI0M-boIMs,no,The Strokes - Bad Decisions Live @ Barclays NYC 2022,prisiv
+OqMwMSPg55g,no,The Strokes - Brooklyn Bridge to Chorus Live @ Barclays NYC 2022,prisiv
+ZovNysi2mf8,no,The Strokes - CA - 08/22/2026 💖🎶🥳,xoxEMOxLUSTxox
+XMYI1ZghRag,no,"The Strokes - Call It Fate, Call It Karma Live at Forest Hills Stadium, Queens NY 08.19.23",Ariel Oster
+Cn7G3kq58og,no,The Strokes - Drag Queen @ Lollapalooza Argentina (1/4/17),Yuli Portillo
+KQ2bPcZ1sHE,no,The Strokes - Eternal Summer - Live @ Roskilde Festival 2022 - 2 July - Orange Stage,Hans Holm Møller
+dz3NVtF--ww,no,The Strokes - Fallacy @ Victoria Park August 25th 2023,Dunny
+DKhLoaoLjH0,no,"The Strokes - Full Concert Live at TD Garden, Boston MA | June 23, 2026 Reality Awaits Tour",ReelDrop
+QSHzLAREwog,no,"THE STROKES - FULL SHOW@Sea Hear Now Festival Asbury Park, NJ 9/20/26",Steve Easton
+qcxLHnvzHbM,no,The Strokes - Gratisfaction (First Time Since 2011),portorange
+j__4Id6JJuI,no,The Strokes - Gratisfaction - Live at TD Garden Boston - 6/23/2026,Spender’s Concert Videos
+YfDiaPxGJtM,no,"The Strokes - Happy Ending (Live at the Mann Center, Philadelphia - June 26, 2026)",calebu2
+KJoMULjkcpM,no,The Strokes - Hard to Explain  @ The Warfield SF 4.4.2026,Jay Pee
+9nfODAyUebM,no,"The Strokes - Hard To Explain (June 21, 2026 @ RBC Amphitheatre)",Teenagedeathsquad
+iMU_O4ke4Pc,no,"The Strokes - Hard to Explain (Live at the Mann Center, Philadelphia - June 26, 2026)",calebu2
+t52rKQkFPaQ,no,The Strokes - Hard To Explain - All Points East - Victoria Park- August 25th 2023,Dunny
+n677q5W9BhQ,no,The Strokes - Hard to Explain - Live at TD Garden Boston - 6/23/2026,Spender’s Concert Videos
+sVivM3yiYyM,no,The Strokes - Hard To Explain [LIVE] Rosendal Garden Party 8/6-2022,Emma Andersson
+VztxhPNuvw8,no,"The Strokes - Hard to Explain | Live @ Corona Capital CDMX, domingo 22 noviembre 2026",Cesar Covarrubias Yañez
+H-myzh-CsL4,no,"The Strokes - Heart In A Cage (Corona Capital Guadalajara 2022, Valle VFG)",Iammadeofchalk
+cALjvsKz2VE,no,The Strokes - Irving Plaza 2021,TheStrokes Archive
+amViFrt1AL4,no,The Strokes - Is This It,chloe
+rQL53JJolk8,no,The Strokes - Is This It / Threat Of Joy (Lollapalooza Argentina 2017),Mariano Cúneo
+21vbT7r-C7E,no,"The Strokes - Is This It? (Live at the Mann Center, Philadelphia - June 26, 2026)",calebu2
+-CXka4rXYk0,no,The Strokes - Ize of the World - Irving Plaza - 06.12.21,moezep
+x5Z8GHnCPN4,no,The Strokes - Juicebox (Live in São Paulo Primavera Sound 2026),PølarisYT
+7AjztzZacig,no,The Strokes - Juicebox (Live in Toronto 2026),trankumontoia95
+3_9R0ELCzDc,no,The Strokes - Juicebox - Live @ Roskilde Festival 2022 - 2 July - Orange Stage,Hans Holm Møller
+ScSI5IyNsng,no,The Strokes - Juicebox - Paris 2020 Olympia,louis_z
+3RUTUGqm5cY,no,The Strokes - Juicebox @Forest Hills Stadium NYC 8/19/23,Juan Carlos
+4UboYbveGjQ,no,The Strokes - Juicebox [Live @ United Center - Chicago 2026-06-17],sounds from below
+HBvVXucp3eQ,no,The Strokes - Last Night,chloe
+xHuzWFTGR90,no,"The Strokes - Last Nite (Live @ Corona Capital Festival, Mexico City, 11-22-2026)",Condiment King
+d-hmLmUGJ1Q,no,"The Strokes - Last nite (live @ Olympia, Paris) Feb. 18th, 2020",blue_velvet
+IH8tAetkFPU,no,The Strokes - Last Nite / Someday // Roskilde Festival 2022,majstoffe
+5TLDqlstPRk,no,The Strokes - Last Nite @ The Warfield SF 4.4.2026,Jay Pee
+65X3jQILwPA,no,The Strokes - Last Nite @ Victoria Park Aug 25th 2023,Dunny
+2AEpM496ul8,no,The Strokes - Last Nite @Forest Hills Stadium NYC 8/19/23,Juan Carlos
+gib2lM7VjOc,no,The Strokes - Life Is Simple in the Moonlight live @ The Warfield SF 4.4.2026,Thomas🩷💜
+ikLPmyJ8bsM,no,"The Strokes - Live at New York Hammerstein Ballroom, 31st October 2001",Filthy Little Angels
+VcBM6L6Kel4,no,"The Strokes - Live at San Francisco Bottom Of the Hill, 7th August 2001",Filthy Little Angels
+IvM67KnyPGI,no,"The Strokes - Live at Seattle Crocodile Cafe, 11th August 2001",Filthy Little Angels
+2HJo7dXGj0w,no,The Strokes - Lollapalooza - 2017,Luísa Endo
+JwBsm03Ioj4,no,The Strokes - Lonely in the Future live at Primavera Sound São Paulo 2026,Andrei Arndt
+Fr5eGijg5xc,no,The Strokes - Meet Me In The Bathroom - Live at Victoria Park - All Points East - August 25th 2023,Dunny
+7o9RpI7RL3E,no,The Strokes - Meet Me in the Bathroom @Forest Hills Stadium NYC 8/19/23,Juan Carlos
+msQyox7RNv4,no,"The Strokes - Mexico City Palacio de los Deportes, 03/19/2004",Split Ends
+m2mi6DkOwo0,no,The Strokes - Moments from Capitol Theatre 2016,WUFPHvision
+rPFJX-a8JCM,no,"The Strokes - New York City Cops (Corona Capital Guadalajara 2022, Valle VFG)",Iammadeofchalk
+0lWRwNMcQUo,no,The Strokes - Ode to the Mets (Live in São Paulo - Primavera Sound 2026),PølarisYT
+y35XEAWOwEc,no,"The Strokes - Ode To The Mets (Live) Forest Hills Stadium - Queens, New York (Aug 19, 2023)",Soul to Squeeze
+AtlEANERWHA,no,The Strokes - Ode To The Mets (Toronto 2026),ShakyShorty
+rHw77Z0qbVA,no,The Strokes - Ode to the Mets - Live at TD Garden Boston - 6/23/2026,Spender’s Concert Videos
+VY7RGXl0oLQ,no,The Strokes - Ode To The Mets - live at the Warfield San Francisco,HipsterVideo
+1Y37WREJGKs,no,"The Strokes - Ode To The Mets - Live in Philadelphia, PA 6/26/26",The Connoisseur
+C_X7EDCCqL8,no,The Strokes - Ode To The Mets @ TD Garden l Boston MA l 6/23/2026,Matt Settipani
+tHQTNDPglRg,no,"The Strokes - One Way Trigger - Live in Philadelphia, PA 6/26/26",The Connoisseur
+b2mBtngG69M,no,The strokes - Palacio de los Deportes 2004 Mexico DF,Sergio Ivan Carrillo Hernandez
+mb4kL-C_tr0,no,The Strokes - Razorblade (live at Barclays Center),avantgardo
+dDpTba-sHt4,no,"The Strokes - Reptilia (Live at the Mann Center, Philadelphia - June 26, 2026)",calebu2
+Qlf3dMFNPd0,no,The Strokes - Reptilia (Live),chelloveck7
+jfoLqcR5WOo,no,The Strokes - Reptilia - Live @ Roskilde Festival 2022 - 2 July - Orange Stage,Hans Holm Møller
+pHst_6ve5f8,no,The Strokes - Reptilia - Live at TD Garden Boston - 6/23/2026,Spender’s Concert Videos
+DeBNagrEQ0g,no,"The Strokes - Reptilia - Rosendals Trädgård, Stockholm, 8th June 2022",Live from Stockholm
+y_ixPH9Fif8,no,The Strokes - Reptilia @ The Warfield SF 4.4.2026,Jay Pee
+UehZKlteT2Y,no,The Strokes - Reptilia @Irving Plaza NYC 6/12/21,Juan Carlos
+xF7MzZh6nj8,no,"The Strokes - Reptilia [live @ Rosendal Garden Party, Stockholm 08-06-22]",Katya GoLightly
+s-XAxxC2wEQ,no,The Strokes - Reptilia [Live @ United Center - Chicago 2026-06-17],sounds from below
+sJKpv620YF0,no,The Strokes - Reptilia Live  Guadalajara  2022,Edgar Medina
+NMvQ9Ba1S6c,no,The Strokes - Reptilia live Corona Capital Guadalajara 2022,AndrielYT
+7jmdB9Efj88,no,The Strokes - Reptillia (Toronto 2026),ShakyShorty
+NivsBGZSFEU,no,The Strokes - Reptillia Live @ Barclays Center NYC 2022,prisiv
+s6ZRQvzXvkA,no,The Strokes - Selfless (Live) - Columbia MD 06/27/2026,Joey Moran
+ySjEdHaXajc,no,The Strokes - Sofia /As it was  (Clairo/Harry Styles Cover) (Nos Alive 2022 - Portugal),Emerson Barros
+gBiQhPOI_lg,no,The Strokes - Soma - All Points East - London Victoria Park - August 25th 2023 - Live,Dunny
+m2zvZLW3Lf8,no,The Strokes - Soma @Forest Hills Stadium NYC 8/19/23,Juan Carlos
+05ALeT3Tu2w,no,"The Strokes - Someday (Live at the Mann Center, Philadelphia - June 26, 2026)",calebu2
+iFMZn4Uiqsg,no,The Strokes - Someday (Lollapalooza Brasil 2017),ROCKViDZ
+trUVlVIBZo0,no,The Strokes - Someday - All Points East - London Victoria Park - August 25th 2023,Dunny
+UB8uXMHUJzI,no,The Strokes - Someday - Lollapalooza Argentina 2017,Romina Noelia
+fVGi2NjpO-4,no,"The Strokes - Someday - Rosendals Trädgård, Stockholm, 8th June 2022",Live from Stockholm
+pD2QXPmWE8A,no,The Strokes - Someday @ Lollapalooza Arg 2017,Marie .Cesario
+g8gkBq-HSi0,no,The Strokes - Someday @ TD Garden l Boston MA l 6/23/2026,Matt Settipani
+xgZncylnx68,no,The Strokes - Someday @Forest Hills Stadium NYC 8/19/23,Juan Carlos
+a-F31w_9N-w,no,The Strokes - Take It Or Leave It (Toronto 2026),ShakyShorty
+P6-pkurKNdQ,no,The Strokes - Take it or Leave it - Live @Barclays Center,Lunar Surface
+Flp1UjKBmek,no,The Strokes - Take It or Leave It @Irving Plaza NYC 6/12/21,Juan Carlos
+L_7lwyDuAXI,no,The Strokes - The Adults Are Talking (Live) - Columbia MD 06/27/2026,Joey Moran
+NdhbW6fRpCA,no,The Strokes - The Adults Are Talking @ TD Garden l Boston MA l 6/23/2026,Matt Settipani
+SOuvLpBOv1E,no,The Strokes - The Adults are Talking @Irving Plaza NYC 6/12/21,Juan Carlos
+RYezWKnVNV4,no,The Strokes - The Adults Are Talking [Live @ United Center - Chicago 2026-06-17],sounds from below
+Nb5Q8a4NcMM,no,"The Strokes - The Adults are Talking intro, Philadelphia 6/26/26",Alex DT Music
+d0nSpV0TP30,no,The Strokes - The Modern Age. (Live at Irving Plaza NYC 06/12/21),javier alvizar
+-kYlgy6wDmc,no,"The Strokes - Trying Your Luck (Corona Capital Guadalajara 2022, Valle VFG)",Iammadeofchalk
+QqUrOuc0KCA,no,"The Strokes - Under Control (Corona Capital Guadalajara 2022, Valle VFG)",Iammadeofchalk
+Me9cMsipUJw,no,The Strokes - Under Cover of Darkness (Live at Barclays Center 4/6/22),Jeannie Ripley
+Edy54J4SimE,no,"The strokes - Under Cover of Darkness (LIVE at Capitol Theatre, Port Chester, NY 2016)",@iamaniff
+3PGFOLwZ3LA,no,The Strokes - What ever happened Live @ Barclays Center NYC 2022,prisiv
+HYXsxJUOA_Y,no,"The Strokes - What Ever Happened? - Victoria Park, All Points East, 25th August 2023",Dunny
+az5dXMaXnEM,no,The Strokes - You Only Live Once (Toronto 2026),ShakyShorty
+H6N8KWT6E3s,no,The Strokes - You only live once (vivo) - Lollapalooza Argentina - 1/4/2017,Javii Martinez
+Dkg0TYfhxeA,no,The Strokes - You Only Live Once @Forest Hills Stadium NYC 8/19/23,Juan Carlos
+ya3uEb1pHtk,no,The Strokes - You Only Live Once @Irving Plaza NYC 6/12/21,Juan Carlos
+xjELMxjvxGI,no,The Strokes - You Only Live Ones [LIVE] Rosendal Garden Pary 8/6-2022,Emma Andersson
+Js0GX-wyB_A,no,"The Strokes -Hard To Explain - Rosendals Trädgård, Stockholm, 8th June 2022",Live from Stockholm
+iaBha-xEusU,no,The Strokes -Someday(Live at Irving plaza NYC 06/12/21),javier alvizar
+OY_R2KaWXyc,no,"The Strokes @ Barclays Center Brooklyn with Hinds, Mac DeMarco April 6, 2022",fierguy
+_iAMBxRuo18,no,THE STROKES @ FOREST HILLS STADIUM / THE ADULTS ARE TALKING / RECORDED ON A NINTENDO 3DS,Carson Klaus
+qNP2G3wDXGk,no,"The Strokes @ L'Olympia, Paris 18/02/2020 ""Hard to Explain""",andrebeaulieu
+0wLMFbzsf7w,no,"The Strokes @ L'Olympia, Paris 18/02/2020 ""You Only Live Once+Killing Lies""",andrebeaulieu
+DB3ljEemvAE,no,The Strokes at Roskilde Festival - JC saying Danish words,bottemus
+CG8_13-QdJA,no,The strokes Corona Capital 2026,Wuendi Tolentino
+9oJUa-4DQJ4,no,The Strokes Happy New Year Concert at Barclays Center,Notus
+EgyxIUt18YQ,no,The Strokes Juicebox live at Victoria Park August 25th 2023,Dunny
+VT3Xfu9lvow,no,The Strokes Just Like Heaven 2026 - Part 2,BTM96
+p3vCP6GsDLI,no,The Strokes Killing Lies Pine Knob Detroit 2026,Matt Pachnik
+-BpZytHcSrc,no,The Strokes Last Nite Pine Knob Detroit 2026,Matt Pachnik
+t7kTREBmqvA,no,"The Strokes Live @ The Capitol Theatre 5/31/16 ""Ask Me Anything""",StrokesHappy
+RK1eA059dtM,no,"The Strokes Live @ The Capitol Theatre 5/31/16 ""Oblivius""",StrokesHappy
+NIEfWgdw-rY,no,The Strokes México 26 Corona Capital 4K Full Concert,Salas Ludwig
+v6RRsfu-sOA,no,The Strokes Ode To The Mets All Points East London 25 August 2023,rockinrollinraptor
+sm7xpe-XQVc,no,The Strokes One Way Trigger Paris Olympia 18 février 2020,like cockatoo
+2awrTw8krtM,no,"The Strokes One Way Trigger Pine Knob June 15, 2026  #thestrokes #bestbandever #thestrokes",Harold Cheeseburger
+mjoVHh13xec,no,The Strokes Paris Olympia 18 février 2020,like cockatoo
+dc26hrc8vAg,no,The Strokes Paris Olympia 18 février 2020,like cockatoo
+oyvZE4TNB5I,no,"the Strokes play Juicebox, United Center Chicago",Flash Delirium
+raEStimG3NQ,no,The Strokes Reality Awaits Tour Chicago 6/17/2026,TheEmoKid
+gLtL6N4OMeE,no,The Strokes Reptilia Pine Knob 2026 #bestbandever #thestrokes,Harold Cheeseburger
+YWVcv6Pwd9M,no,The Strokes setlist at Barclays Center April 6 2022 @thestrokes,Nick In New York
+kH3jNocm9fw,no,The Strokes Someday Pine Knob Detroit 2026,Matt Pachnik
+LFJdqCSlpTE,no,The Strokes Stage Banter | Julian Casablancas Ramblings,SamStriker
+5WeWwXNXPOs,no,"The Strokes Take It Or Leave It at Pine Knob, Clarkston, Mi June 15, 2026 #bestbandever #thestrokes",Harold Cheeseburger
+PUwlf3Rduks,no,The Strokes The Adults Are Talking All Points East Festival 25 August 2023,purplepossum
+8vAbBQEjBkE,no,"The Strokes w/Blood Orange - One Way Trigger - June 12, 2021 live at Irving Plaza",Pat Hu
+75L_3nqa778,no,The Strokes WHY ARE SUNDAYS SO DEPRESSING Live *FROM THE PIT* 08-19-2023 Forest Hills Stadium NYC 4K,Smshn🎃Pmpkn
+-OZWvo25r6E,no,The Strokes | Live in Detroit 6/15/2026,danbertt
+PXjBGPzAuvk,no,The Strokes – The Adults Are Talking (Live Coachella 2026) Weekend 2 Crowd POV,Where the Palm Meets the Pine
+_Jc7X7hs5NE,no,"The Strokes — Ode to the Mets ao vivo | Primavera Sound 2026, São Paulo",Marcelo Nacinovic | DRONE
+JC3CH_WSikE,no,"The Strokes “Heart In A Cage” live at Merriweather Post Pavilion, Columbia MD 06/27/2026",radioheaded1
+z1GrSg3V3l8,no,The Strokes “Reality Awaits” Tour Chicago @ the United Center 06-17-2026,JoeyNoyer
+US1mltsRSV8,no,The Strokes- Is This It? - Victoria Park- All Points East - August 25th 2023,Dunny
+3u_D5Bjp2jg,no,"The Strokes- Reptilia live at United Center, Chicago, IL 6/17/26",Alfzilla89
+kZuS8_nIus0,no,The Strokes-12:51 (Live at Irving plaza NYC 06/12/21,javier alvizar
+pghtRiepGL4,no,The Strokes-Last Nite (Live at Irving Plaza NYC  06/12/21),javier alvizar
+SCFz1QnEzPM,no,The Strokes-Reptilia(live at Irvin plaza NYC 06/12/21,javier alvizar
+HdRCvc-0dH8,no,The Strokes-You Only Live Once (Live at Irvin Plaza NYC 06/12/21,javier alvizar
+E6T5nk5XQwE,no,The Strokes: Ode To The Mets - Live at the TD Pavillion at Highmark Mann (June 26th 2026),errant
+Bz0ncbrNiIU,no,The Strokes: Reality Awaits Tour - Full Concert - Live in Toronto,Nomad
+p-sK4nsKNV0,no,Under Control - The Strokes Barclays Center 04/06/2022,Jessi Rettberg
+FYSKIT-RNxY,no,Under Control - The Strokes NYE in April,Destinee
+oh6DWOqDIqU,no,"Under Control - The Strokes. Live at All Points East, Victoria Park, London. 25/08/23",grapegirl
+mywW6__o3M4,no,Under Cover of Darkness - The Strokes NYE in April,Destinee
+qyMWfbfBi64,no,What Ever Happened ? - The Strokes Pine Knob Music Theatre  06/15/2026,Aakash
+iw_VH_QIJOA,no,"What Ever Happened? - The Strokes (Boston, MA, 2026) (4K HDR)",Ross McAllister
+2vunPVkUOKM,no,"What Ever Happened? - The Strokes | Blossom Music Center, Cuyahoga Falls | 06-19-26 | Reality Awaits",Max Tetsoshvili
+MJHp8UMEndk,no,"You Only Live Once - The Strokes | Blossom Music Center, Cuyahoga Falls | 06-19-26 | Reality Awaits",Max Tetsoshvili

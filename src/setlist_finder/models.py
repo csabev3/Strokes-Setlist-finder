@@ -129,6 +129,9 @@ class Video(Base):
     # tell (e.g. a label blocks embedding of a claimed video), only the player can.
     # Kept apart from `embeddable` so `videos --refresh` doesn't undo it.
     embed_blocked: Mapped[bool | None] = mapped_column(Boolean)
+    # Filmed by festival/TV cameras? None = guess from title/channel (looks_pro_shot);
+    # True/False = set by hand (`videos --add --pro`), for re-uploads we can't detect.
+    pro_shot: Mapped[bool | None] = mapped_column(Boolean)
     fetched_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
@@ -164,6 +167,9 @@ class ShowVideo(Base):
     video_id: Mapped[str] = mapped_column(ForeignKey("videos.id"), primary_key=True)
     score: Mapped[float] = mapped_column(Float, index=True)
     reasons: Mapped[str] = mapped_column(Text, default="")  # one reason per line
+    # Added by hand (`videos --add`): a person checked it's this show, so it's
+    # always accepted, whatever score_video() makes of its title.
+    manual: Mapped[bool | None] = mapped_column(Boolean)
 
     video: Mapped[Video] = relationship()
     setlist: Mapped[Setlist] = relationship()

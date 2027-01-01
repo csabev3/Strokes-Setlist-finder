@@ -46,6 +46,8 @@ class Show:
     city: str | None = None
     country: str | None = None
     tour: str | None = None
+    order: tuple[int, ...] = ()  # live songs in the order played (empty if unknown)
+    encore: frozenset[int] = frozenset()  # songs played in an encore
 
 
 @dataclass(frozen=True)
@@ -94,6 +96,35 @@ class Match:
     jaccard: float
     matched: tuple[str, ...]
     missing: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Gap:
+    days: int
+    before: Show  # last time played before the gap
+    after: Show  # first time played after it
+
+
+@dataclass(frozen=True)
+class SongStats:
+    """One song's live history, for the song page."""
+
+    song: SongInfo
+    total_shows: int  # all shows in the index, for "played at X% of shows"
+    shows: list[Show]  # every show that played it, oldest first
+    per_year: list[tuple[int, int, int]]  # (year, shows that played it, all shows that year)
+    longest_gap: Gap | None  # longest wait between two performances
+    openers: int  # times it opened the show
+    closers: int  # times it was the last song of the night
+    encores: int  # times it was played in an encore
+
+    @property
+    def first(self) -> Show:
+        return self.shows[0]
+
+    @property
+    def last(self) -> Show:
+        return self.shows[-1]
 
 
 class UnknownSongError(ValueError):
@@ -156,19 +187,23 @@ class SetlistIndex:
             .where(Setlist.artist_mbid == artist_mbid)
             .options(selectinload(Setlist.venue), selectinload(Setlist.songs))
         ).all()
-        shows = [
-            Show(
-                id=s.id,
-                event_date=s.event_date,
-                url=s.url,
-                song_ids=frozenset(ss.song_id for ss in s.songs if not ss.is_tape),
-                venue=s.venue.name if s.venue else None,
-                city=s.venue.city if s.venue else None,
-                country=s.venue.country if s.venue else None,
-                tour=s.tour_name,
+        shows = []
+        for s in setlists:
+            live = [ss for ss in s.songs if not ss.is_tape]
+            shows.append(
+                Show(
+                    id=s.id,
+                    event_date=s.event_date,
+                    url=s.url,
+                    song_ids=frozenset(ss.song_id for ss in live),
+                    venue=s.venue.name if s.venue else None,
+                    city=s.venue.city if s.venue else None,
+                    country=s.venue.country if s.venue else None,
+                    tour=s.tour_name,
+                    order=tuple(ss.song_id for ss in live),
+                    encore=frozenset(ss.song_id for ss in live if ss.is_encore),
+                )
             )
-            for s in setlists
-        ]
         shows = drop_duplicate_listings(shows)
         song_names = dict(
             session.execute(select(Song.id, Song.name).where(Song.artist_mbid == artist_mbid)).all()
@@ -238,6 +273,35 @@ class SetlistIndex:
             elif show.event_date == song.last_played:
                 notes.append((song.name, "most recent performance"))
         return notes
+
+    def song_stats(self, song_id: int) -> SongStats:
+        """First/last played, plays per year, longest gap and where in the set it goes."""
+        if song_id not in self.songs:
+            raise KeyError(song_id)
+        played = sorted(
+            (s for s in self.shows if song_id in s.song_ids), key=lambda s: (s.event_date, s.id)
+        )
+        all_per_year = Counter(s.event_date.year for s in self.shows)
+        played_per_year = Counter(s.event_date.year for s in played)
+        first_year, last_year = played[0].event_date.year, played[-1].event_date.year
+        per_year = [
+            (year, played_per_year[year], all_per_year[year])
+            for year in range(first_year, last_year + 1)
+        ]
+        gaps = [
+            Gap((after.event_date - before.event_date).days, before, after)
+            for before, after in zip(played, played[1:], strict=False)
+        ]
+        return SongStats(
+            song=self.songs[song_id],
+            total_shows=len(self.shows),
+            shows=played,
+            per_year=per_year,
+            longest_gap=max(gaps, key=lambda g: g.days, default=None),
+            openers=sum(1 for s in played if s.order[:1] == (song_id,)),
+            closers=sum(1 for s in played if s.order[-1:] == (song_id,)),
+            encores=sum(1 for s in played if song_id in s.encore),
+        )
 
     def facets(self) -> Facets:
         """Year range, countries and tours with show counts, for the filter menus."""

@@ -236,9 +236,12 @@ def test_refresh_details_updates_and_hides_deleted_videos(loaded):
 def test_video_status_rates_videos_for_the_picked_songs(loaded):
     finder = VideoFinder(loaded, FakeYouTube([GOOD, MEH]))
     finder.find(SF_SHOW)
-    assert finder.video_status({SF_SHOW: ["Juicebox"]}) == {SF_SHOW: 3}  # MEH is a Juicebox clip
-    assert finder.video_status({SF_SHOW: ["Hard to Explain"]}) == {SF_SHOW: 1}  # full show
+    juicebox = finder.video_status({SF_SHOW: ["Juicebox"]})[SF_SHOW]
+    assert juicebox.fit == 6  # MEH is a Juicebox clip: tier 3, x 2, not pro
+    assert finder.video_status({SF_SHOW: ["Hard to Explain"]})[SF_SHOW].fit == 2  # full show
     assert finder.video_status({"never-searched": ["Juicebox"]}) == {}
+    assert juicebox.kinds == {(True, False), (False, False)}  # GOOD full show, MEH clip
+    assert juicebox.has(full_show=True) and not juicebox.has(pro_shot=True)
 
 
 def test_refresh_keeps_videos_reported_unplayable_hidden(loaded):
@@ -278,3 +281,34 @@ def test_a_clip_beats_a_recording_that_lacks_the_songs(loaded):
     loaded.commit()
     picks = VideoFinder(loaded).cached(SF_SHOW, songs=["Juicebox", "Clampdown"])
     assert [p.video_id for p in picks] == ["meh", "good"]  # meh is a Juicebox clip
+
+
+def test_pro_shot_wins_among_equally_good_videos(loaded):
+    fan = yt("fan", "The Strokes - Golden Gate Park San Francisco 08/12/2006 full show")
+    pro = yt("pro", "The Strokes - Golden Gate Park San Francisco 08/12/2006 webcast")
+    finder = VideoFinder(loaded, FakeYouTube([fan, pro]))
+    picks = finder.find(SF_SHOW, songs=["Juicebox", "Hard to Explain"])
+    assert [p.video_id for p in picks] == ["pro", "fan"]
+    assert picks[0].pro_shot and not picks[1].pro_shot
+
+
+def test_hand_added_video_is_shown_and_survives_rescoring(loaded):
+    # A title with nothing that ties it to the show: score_video() alone rejects it.
+    vague = yt("vague", "The Strokes - Juicebox (Live SS 2006)", duration_s=240)
+    setlist = loaded.get(Setlist, SF_SHOW)
+    finder = VideoFinder(loaded)
+
+    row = finder.add_manual(setlist, vague, pro_shot=True)
+
+    assert row.manual and row.score == 1.0
+    assert row.reasons.startswith("added by hand")
+    assert loaded.get(Video, "vague").pro_shot is True
+    finder.rescore()
+    assert loaded.get(ShowVideo, (SF_SHOW, "vague")).score == 1.0
+    # Its show still gets searched normally later, and the search keeps it.
+    VideoFinder(loaded, FakeYouTube([GOOD, vague])).find(SF_SHOW)
+    picks = finder.cached(SF_SHOW, songs=["Juicebox"])
+    assert "vague" in [p.video_id for p in picks]
+    # ...unless YouTube won't play it on other sites.
+    finder.mark_unplayable("vague")
+    assert "vague" not in [p.video_id for p in finder.cached(SF_SHOW)]

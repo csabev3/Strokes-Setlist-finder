@@ -1,4 +1,4 @@
-// Strokes Setlist Finder: front end. Plain JS, no build step.
+// The Strokes Setlist Finder: front end. Plain JS, no build step.
 //
 // Flow: load songs + filter options once -> user picks songs (autocomplete)
 // and optional filters -> GET /api/match -> render a compact row per show,
@@ -13,6 +13,7 @@
 const MAX_PICKS = 10;
 const RESULT_LIMIT = 10;
 const RARE_PLAYS = 25; // songs played at fewer shows than this get a "rare" badge
+const PRO_TIP = "Pro-shot: filmed by festival or TV cameras (better sound)";
 
 const EXAMPLES = [
   ["Eternal Summer", "Ode to the Mets", "Hard to Explain"],
@@ -23,12 +24,15 @@ const EXAMPLES = [
 const state = {
   songs: [], // [{id, name, play_count, weight}]
   byId: new Map(),
+  byName: new Map(), // song name -> id, for linking names to song pages
   picked: [], // song ids, in pick order
-  filters: { from: "", to: "", country: "", tour: "" },
+  filters: { from: "", to: "", country: "", tour: "", full: false, pro: false },
   facets: null, // {year_min, year_max, countries}
   shownIds: [], // show ids on the page, in order (sent as "exclude" for load more)
   active: -1, // highlighted suggestion
   requestId: 0, // ignore responses to searches that are no longer current
+  pageId: 0, // same, for song pages
+  searchScroll: 0, // where the search page was scrolled to, restored on "back"
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -42,6 +46,8 @@ const yearFrom = $("#year-from");
 const yearTo = $("#year-to");
 const countrySelect = $("#country");
 const tourSelect = $("#tour");
+const fullCheck = $("#full-show");
+const proCheck = $("#pro-shot");
 
 // ---- tiny helpers -----------------------------------------------------------
 
@@ -54,7 +60,7 @@ function el(tag, attrs = {}, ...children) {
     else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
     else node.setAttribute(key, value === true ? "" : value);
   }
-  for (const child of children.flat()) {
+  for (const child of children.flat(Infinity)) {
     if (child == null || child === false) continue;
     node.append(child instanceof Node ? child : String(child));
   }
@@ -63,7 +69,7 @@ function el(tag, attrs = {}, ...children) {
 
 /** replaceChildren() that skips null/false (it would otherwise print "null"). */
 function fill(node, ...children) {
-  node.replaceChildren(...children.flat().filter((c) => c != null && c !== false));
+  node.replaceChildren(...children.flat(Infinity).filter((c) => c != null && c !== false));
 }
 
 async function api(path) {
@@ -102,6 +108,21 @@ function formatTime(seconds) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 }
 
+/** A song name that opens its song page (plain text if we don't know the song). */
+function songLink(name, id = state.byName.get(name)) {
+  if (id == null || !state.byId.has(id)) return name;
+  return el("a", { class: "song-link", href: `#/song/${id}`, title: `About ${name}` }, name);
+}
+
+/** "3 years, 8 months" / "5 months" / "12 days". */
+function formatGap(days) {
+  const years = Math.floor(days / 365.25);
+  const months = Math.floor((days - years * 365.25) / 30.44);
+  if (!years && !months) return `${days} day${days === 1 ? "" : "s"}`;
+  const part = (n, unit) => (n ? `${n} ${unit}${n === 1 ? "" : "s"}` : null);
+  return [part(years, "year"), part(months, "month")].filter(Boolean).join(", ");
+}
+
 const songIdsQuery = () => state.picked.map((id) => `song_ids=${id}`).join("&");
 
 function filterQuery() {
@@ -110,6 +131,8 @@ function filterQuery() {
   if (state.filters.to) params.set("year_to", state.filters.to);
   if (state.filters.country) params.set("country", state.filters.country);
   if (state.filters.tour) params.set("tour", state.filters.tour);
+  if (state.filters.full) params.set("full_show", "true");
+  if (state.filters.pro) params.set("pro_shot", "true");
   const text = params.toString();
   return text ? `&${text}` : "";
 }
@@ -173,7 +196,7 @@ function renderPicked() {
       return el(
         "li",
         { class: "chip" },
-        song.name,
+        songLink(song.name, id),
         song.play_count < RARE_PLAYS ? el("span", { class: "rare" }, "RARE") : null,
         el(
           "button",
@@ -263,6 +286,8 @@ function setupFilters(facets) {
   yearTo.value = state.filters.to;
   countrySelect.value = state.filters.country;
   tourSelect.value = state.filters.tour;
+  fullCheck.checked = state.filters.full;
+  proCheck.checked = state.filters.pro;
   filterBox.disabled = false;
 }
 
@@ -272,6 +297,8 @@ function onFilterChange() {
     to: yearTo.value,
     country: countrySelect.value,
     tour: tourSelect.value,
+    full: fullCheck.checked,
+    pro: proCheck.checked,
   };
   // Keep the range sensible: if "from" is after "to", move "to" up to match.
   if (state.filters.from && state.filters.to && +state.filters.from > +state.filters.to) {
@@ -285,8 +312,11 @@ yearFrom.addEventListener("change", onFilterChange);
 yearTo.addEventListener("change", onFilterChange);
 countrySelect.addEventListener("change", onFilterChange);
 tourSelect.addEventListener("change", onFilterChange);
+fullCheck.addEventListener("change", onFilterChange);
+proCheck.addEventListener("change", onFilterChange);
 $("#reset-filters").addEventListener("click", () => {
   yearFrom.value = yearTo.value = countrySelect.value = tourSelect.value = "";
+  fullCheck.checked = proCheck.checked = false;
   onFilterChange();
 });
 
@@ -302,6 +332,8 @@ function syncUrl() {
   set("to", state.filters.to);
   set("country", state.filters.country);
   set("tour", state.filters.tour);
+  set("full", state.filters.full ? "1" : "");
+  set("pro", state.filters.pro ? "1" : "");
   history.replaceState(null, "", url);
 }
 
@@ -369,15 +401,24 @@ function showIntro() {
 
 function summary(data) {
   const where = filtersActive() ? " (with your filters)" : "";
-  if (!data.total) return `> no shows played ${state.picked.length > 1 ? "any of those songs" : "that song"}${where}.`;
   const shows = (n) => `${n} show${n === 1 ? "" : "s"}`;
-  if (state.picked.length === 1) return `> ${shows(data.total)} played it${where}.`;
-  if (data.full_matches) {
+  let text;
+  if (!data.total) {
+    text = `> no shows played ${state.picked.length > 1 ? "any of those songs" : "that song"}${where}.`;
+  } else if (state.picked.length === 1) {
+    text = `> ${shows(data.total)} played it${where}.`;
+  } else if (data.full_matches) {
     const rest = data.total - data.full_matches;
-    return `> ${shows(data.full_matches)} played every song you picked${where}` +
+    text = `> ${shows(data.full_matches)} played every song you picked${where}` +
       (rest ? `, ${rest} more played some.` : ".");
+  } else {
+    text = `> no show played all of them${where}. ${shows(data.total)} played some; closest first:`;
   }
-  return `> no show played all of them${where}. ${shows(data.total)} played some; closest first:`;
+  // Video filters can only know about shows someone has opened (searched on YouTube).
+  if (state.filters.full || state.filters.pro) {
+    text += " (Video filters only cover shows already checked on YouTube.)";
+  }
+  return text;
 }
 
 function renderResults(data, more) {
@@ -409,18 +450,29 @@ function renderResults(data, more) {
   }
 }
 
-/** The little label on the right of a row: is there a video? */
-function videoBadge(badge, result) {
-  if (result.videos_searched && result.videos.length) {
-    badge.className = "row__video row__video--yes";
-    badge.textContent = result.videos.some((v) => v.full_show) ? "▶ FULL SHOW" : "▶ VIDEO";
-  } else if (result.videos_searched) {
-    badge.className = "row__video row__video--no";
-    badge.textContent = "NO VIDEO";
+/**
+ * The labels on the right of a row: is there a video, a full show, pro-shot?
+ * Called again whenever the row's videos change (searched, or one YouTube won't
+ * play here was skipped), so a row never advertises a video you can't watch.
+ */
+function videoBadge(cell, result) {
+  const videos = result.videos_searched ? result.videos : null;
+  let label;
+  if (videos?.length) {
+    label = el(
+      "span",
+      { class: "row__video row__video--yes" },
+      videos.some((v) => v.full_show) ? "▶ FULL SHOW" : "▶ VIDEO",
+    );
+  } else if (videos) {
+    label = el("span", { class: "row__video row__video--no" }, "NO VIDEO");
   } else {
-    badge.className = "row__video row__video--unknown";
-    badge.textContent = "VIDEO ?";
+    label = el("span", { class: "row__video row__video--unknown" }, "VIDEO ?");
   }
+  const pro = videos?.some((v) => v.pro_shot)
+    ? el("span", { class: "row__video row__video--pro", title: PRO_TIP }, "PRO")
+    : null;
+  fill(cell, pro, label);
 }
 
 function resultRow(result, rank, pickedNames) {
@@ -428,7 +480,7 @@ function resultRow(result, rank, pickedNames) {
   const percent = Math.round(result.coverage * 100);
   const place = [show.city, show.country].filter(Boolean).join(", ");
   const bodyId = `show-${show.id}`;
-  const badge = el("span");
+  const badge = el("span", { class: "row__videos" });
   videoBadge(badge, result);
 
   const head = el(
@@ -476,9 +528,9 @@ function showDetails(result, pickedNames, onVideos) {
     el(
       "ul",
       { class: "songs", "aria-label": "Your songs at this show" },
-      result.matched.map((name) => el("li", { class: "song hit" }, name)),
+      result.matched.map((name) => el("li", { class: "song hit" }, songLink(name))),
       result.missing.map((name) =>
-        el("li", { class: "song miss" }, el("span", { class: "visually-hidden" }, "not played: "), name),
+        el("li", { class: "song miss" }, el("span", { class: "visually-hidden" }, "not played: "), songLink(name)),
       ),
     ),
     result.notes.length
@@ -518,7 +570,12 @@ function setlistPanel(showId, pickedNames, songCount) {
         const notes = [song.cover && "cover", song.tape && "tape", song.info].filter(Boolean).join(", ");
         const classes = [pickedNames.has(song.name) && "picked", song.tape && "tape"].filter(Boolean);
         rows.push(
-          el("li", { class: classes.join(" ") || null }, song.name, notes ? ` (${notes})` : null),
+          el(
+            "li",
+            { class: classes.join(" ") || null },
+            song.tape ? song.name : songLink(song.name, song.song_id),
+            notes ? ` (${notes})` : null,
+          ),
         );
       }
       fill(list, rows);
@@ -531,7 +588,7 @@ function setlistPanel(showId, pickedNames, songCount) {
 
 function videoSection(result, onVideos) {
   const box = el("div", { class: "videos" });
-  if (result.videos_searched) renderVideos(box, result.videos, result.matched);
+  if (result.videos_searched) renderVideos(box, result.videos, result.matched, onVideos);
   else loadVideos(box, result.show.id, result.matched, onVideos); // opened = wants to see it
   return box;
 }
@@ -544,14 +601,14 @@ async function loadVideos(box, showId, matched, onVideos) {
       fill(box, el("p", { class: "video-note" }, `> ${data.note || "videos aren't available right now."}`));
       return;
     }
-    renderVideos(box, data.videos, matched);
+    renderVideos(box, data.videos, matched, onVideos);
     onVideos?.(data.videos);
   } catch (error) {
     fill(box, el("p", { class: "video-note" }, `> couldn't search youtube: ${error.message}`));
   }
 }
 
-function renderVideos(box, videos, matched, skipped = 0) {
+function renderVideos(box, videos, matched, onVideos, skipped = 0) {
   const note = skipped
     ? el("p", { class: "video-note" }, `> skipped ${skipped} video(s) YouTube won't play outside its site.`)
     : null;
@@ -561,7 +618,10 @@ function renderVideos(box, videos, matched, skipped = 0) {
   }
   const [best, ...others] = videos;
   // If YouTube refuses to play the best one here, move on to the next.
-  const onUnplayable = () => renderVideos(box, others, matched, skipped + 1);
+  const onUnplayable = () => {
+    renderVideos(box, others, matched, onVideos, skipped + 1);
+    onVideos?.(others); // e.g. the row stops saying FULL SHOW if that was the one
+  };
   fill(
     box,
     note,
@@ -683,6 +743,7 @@ function mediaPlayer(video, matched, onUnplayable) {
       { class: "transport" },
       el("span", { class: "transport__keys", "aria-hidden": "true" }, "◄◄ ► ►►"),
       el("span", { class: "transport__title", title: video.title }, video.title),
+      video.pro_shot ? el("span", { class: "tag tag--pro", title: PRO_TIP }, "PRO") : null,
       video.full_show ? el("span", { class: "tag" }, "FULL SHOW") : null,
     ),
     video.song_moments.length > 1 || (video.song_moments.length === 1 && video.start_s == null)
@@ -700,6 +761,7 @@ function mediaPlayer(video, matched, onUnplayable) {
         )
       : null,
     note ? el("p", { class: "video-note" }, note) : null,
+    video.pro_shot ? el("p", { class: "video-note" }, "Pro-shot: filmed by the festival or TV cameras, so the sound is usually much better than a phone's.") : null,
     el(
       "details",
       { class: "why" },
@@ -707,6 +769,282 @@ function mediaPlayer(video, matched, onUnplayable) {
       el("ul", {}, video.reasons.map((r) => el("li", {}, r))),
     ),
   );
+}
+
+// ---- pages: #/song/<id> ---------------------------------------------------------------
+// The search and results stay in the DOM (hidden) while a page is open, so going
+// back finds them exactly as they were, open rows and all.
+
+const page = $("#page");
+const pageTitle = $("#page-title");
+const pageBody = $("#page-body");
+
+function route() {
+  const match = location.hash.match(/^#\/song\/(\d+)$/);
+  const wasOpen = !page.hidden;
+  if (!match) {
+    page.hidden = true;
+    document.body.classList.remove("paged");
+    document.title = "The Strokes Setlist Finder";
+    if (wasOpen) window.scrollTo(0, state.searchScroll);
+    return;
+  }
+  if (!wasOpen) state.searchScroll = window.scrollY;
+  page.hidden = false;
+  document.body.classList.add("paged");
+  songPage(Number(match[1]));
+  page.scrollIntoView({ block: "start" });
+}
+
+function backButton() {
+  return el(
+    "button",
+    {
+      type: "button",
+      class: "btn",
+      // Back in history if we came from the search; a shared link has nothing to go back to.
+      onclick: () => (history.state?.fromSearch ? history.back() : (location.hash = "")),
+    },
+    "◄ Back to search",
+  );
+}
+
+// Links to pages are plain href="#/..."; mark those history entries as "came from
+// the search" so the Back button can use history.back() and keep the scroll.
+document.addEventListener("click", (event) => {
+  const link = event.target.closest?.('a[href^="#/"]');
+  if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+  event.preventDefault();
+  const fromSearch = page.hidden || history.state?.fromSearch;
+  history.pushState({ fromSearch }, "", link.getAttribute("href"));
+  route();
+});
+
+/** "Aug 2, 2003 · WTC Open Air Stadium, Osaka", linking to the source setlist. */
+function showLine(show) {
+  const where = [show.venue, show.city].filter(Boolean).join(", ");
+  return el(
+    "a",
+    { href: show.setlist_url, target: "_blank", rel: "noopener", class: "show-line" },
+    el("time", { datetime: show.date }, formatDate(show.date)),
+    where ? ` · ${where}` : "",
+  );
+}
+
+async function songPage(id) {
+  const requestId = ++state.pageId;
+  const known = state.byId.get(id);
+  pageTitle.textContent = `song.exe — ${known ? known.name : "loading"}`;
+  fill(pageBody, backButton(), el("p", { class: "page-status" }, "> loading…"));
+  let song;
+  try {
+    song = await api(`/api/songs/${id}`);
+  } catch (error) {
+    if (requestId !== state.pageId) return;
+    fill(pageBody, backButton(), el("p", { class: "page-status error" }, `> ${error.message}`));
+    return;
+  }
+  if (requestId !== state.pageId) return;
+  pageTitle.textContent = `song.exe — ${song.name}`;
+  document.title = `${song.name} · The Strokes Setlist Finder`;
+
+  const picked = state.picked.includes(song.id);
+  const share = Math.round((song.play_count / song.total_shows) * 100);
+  const tile = (label, ...value) =>
+    el("div", { class: "tile" }, el("div", { class: "tile__label" }, label), el("div", { class: "tile__value" }, value));
+  const gap = song.longest_gap;
+  const times = (n) => `${n} time${n === 1 ? "" : "s"}`;
+
+  fill(
+    pageBody,
+    el(
+      "div",
+      { class: "page-actions" },
+      backButton(),
+      el(
+        "button",
+        {
+          type: "button",
+          class: "btn",
+          disabled: picked || state.picked.length >= MAX_PICKS,
+          onclick: () => {
+            pick(song.id);
+            location.hash = "";
+          },
+        },
+        picked ? "✓ In your search" : "+ Find shows with it",
+      ),
+    ),
+    el(
+      "h2",
+      { class: "page-name" },
+      song.name,
+      song.play_count < RARE_PLAYS ? el("span", { class: "rare" }, "RARE") : null,
+      song.cover ? el("span", { class: "tag" }, "COVER") : null,
+    ),
+    el(
+      "div",
+      { class: "tiles" },
+      tile(
+        "Played live",
+        el("strong", {}, `${song.play_count} show${song.play_count === 1 ? "" : "s"}`),
+        el("span", { class: "tile__sub" }, `${share}% of all ${song.total_shows} shows`),
+      ),
+      tile(
+        "Live debut",
+        showLine(song.first),
+        song.debut_note ? el("span", { class: "tile__sub" }, `★ ${song.debut_note} (setlist.fm)`) : null,
+      ),
+      tile("Last played", showLine(song.last)),
+      tile(
+        "Longest gap",
+        gap
+          ? [
+              el("strong", {}, formatGap(gap.days)),
+              el("span", { class: "tile__sub" }, `${formatDate(gap.before.date)} → ${formatDate(gap.after.date)}`),
+            ]
+          : el("span", { class: "tile__sub" }, "only played once"),
+      ),
+    ),
+    el(
+      "p",
+      { class: "set-spot" },
+      "In the set: ",
+      el("strong", {}, song.openers ? `opened ${times(song.openers)}` : "never opened"),
+      " · ",
+      el("strong", {}, song.closers ? `closed ${times(song.closers)}` : "never closed"),
+      " · ",
+      el("strong", {}, song.encores ? `in the encore ${times(song.encores)}` : "never in the encore"),
+    ),
+    yearChart(song),
+    songVideos(song),
+    el(
+      "p",
+      { class: "page-credit" },
+      "Worked out from every Strokes setlist on ",
+      el("a", { href: "https://www.setlist.fm", target: "_blank", rel: "noopener" }, "setlist.fm"),
+      ".",
+    ),
+  );
+}
+
+/**
+ * Plays per year as a column chart (one series, so no legend). Years the band
+ * played no shows at all are marked, so a gap reads as "hiatus", not "dropped".
+ * Each column has a tooltip and the same numbers are in a table underneath.
+ */
+function yearChart(song) {
+  const top = Math.max(...song.per_year.map((y) => y.plays), 1);
+  const best = song.per_year.find((y) => y.plays === top);
+  const label = (y) =>
+    y.shows
+      ? `${y.year}: played at ${y.plays} of ${y.shows} shows (${Math.round((y.plays / y.shows) * 100)}%)`
+      : `${y.year}: no Strokes shows this year`;
+  const every = song.per_year.length > 14 ? 2 : 1; // thin out the year labels when crowded
+  return el(
+    "section",
+    { class: "chart-box" },
+    el("h3", {}, "Plays per year"),
+    el(
+      "div",
+      { class: "years", role: "img", "aria-label": `Plays per year, peaking at ${top} in ${best.year}` },
+      song.per_year.map((y, i) =>
+        el(
+          "div",
+          { class: `year${y.shows ? "" : " year--off"}`, tabindex: "0", "data-tip": label(y) },
+          el(
+            "div",
+            { class: "year__plot" },
+            y === best ? el("span", { class: "year__value" }, y.plays) : null,
+            y.plays ? el("span", { class: "year__bar", style: `height: ${(y.plays / top) * 100}%` }) : null,
+          ),
+          el("span", { class: "year__label" }, i % every === 0 || i === song.per_year.length - 1 ? `'${String(y.year).slice(2)}` : ""),
+        ),
+      ),
+    ),
+    el(
+      "details",
+      { class: "chart-table" },
+      el("summary", {}, "show as a table"),
+      el(
+        "table",
+        {},
+        el("thead", {}, el("tr", {}, el("th", {}, "Year"), el("th", {}, "Played at"), el("th", {}, "Shows that year"))),
+        el(
+          "tbody",
+          {},
+          song.per_year.map((y) =>
+            el("tr", {}, el("td", {}, y.year), el("td", {}, y.plays), el("td", {}, y.shows)),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/** The best clips of the song found so far; click one to play it in the player. */
+function songVideos(song) {
+  const box = el("section", { class: "song-videos" }, el("h3", {}, `Best videos of ${song.name}`));
+  if (!song.videos.length) {
+    box.append(
+      el(
+        "div",
+        { class: "no-video" },
+        "No clips of this song found yet. Videos are looked up show by show, as shows get opened.",
+      ),
+    );
+    return box;
+  }
+  const player = el("div", { class: "song-videos__player" });
+  const list = el("ol", { class: "song-videos__list" });
+  let items = song.videos;
+  const show = (index) => {
+    const item = items[index];
+    fill(
+      player,
+      mediaPlayer(item.video, [song.name], () => {
+        items = items.filter((_, i) => i !== index); // YouTube won't play it here
+        if (items.length) render(0);
+        else fill(player, el("div", { class: "no-video" }, "None of these videos play outside YouTube."));
+      }),
+    );
+  };
+  const render = (current) => {
+    fill(
+      list,
+      items.map((item, i) =>
+        el(
+          "li",
+          {},
+          el(
+            "button",
+            {
+              type: "button",
+              class: `clip${i === current ? " clip--on" : ""}`,
+              "aria-pressed": String(i === current),
+              onclick: () => render(i),
+            },
+            el("img", { src: `https://i.ytimg.com/vi/${item.video.id}/mqdefault.jpg`, alt: "", loading: "lazy" }),
+            el(
+              "span",
+              { class: "clip__text" },
+              el(
+                "time",
+                { datetime: item.show.date },
+                formatDate(item.show.date),
+                item.video.pro_shot ? el("span", { class: "tag tag--pro", title: PRO_TIP }, "PRO") : null,
+              ),
+              el("span", {}, [item.show.venue, item.show.city].filter(Boolean).join(", ")),
+            ),
+          ),
+        ),
+      ),
+    );
+    show(current);
+  };
+  render(0);
+  box.append(el("div", { class: "song-videos__grid" }, player, list));
+  return box;
 }
 
 // ---- start --------------------------------------------------------------------------
@@ -722,7 +1060,7 @@ function showStats(songs, facets, health) {
     row("Shows", String(health.shows)),
     row("Years", `${facets.year_min}–${facets.year_max}`),
     row("Songs played live", String(health.songs)),
-    most ? row("Most played", `${most.name} (${most.play_count})`) : null,
+    most ? row("Most played", [songLink(most.name, most.id), ` (${most.play_count})`]) : null,
     rarest.length ? row("Played only once", `${rarest.length} songs`) : null,
     row("Countries", String(facets.countries.length)),
   );
@@ -749,6 +1087,8 @@ async function init() {
     to: params.get("to") || "",
     country: params.get("country") || "",
     tour: params.get("tour") || "",
+    full: params.get("full") === "1",
+    pro: params.get("pro") === "1",
   };
   try {
     const [songs, facets, health] = await Promise.all([
@@ -757,13 +1097,14 @@ async function init() {
       api("/api/health"),
     ]);
     state.songs = songs;
+    state.byId = new Map(songs.map((s) => [s.id, s]));
+    state.byName = new Map(songs.map((s) => [s.name, s.id]));
     setupFilters(facets);
     showStats(songs, facets, health);
   } catch (error) {
     setStatus(el("p", { class: "error" }, `> couldn't load songs: ${error.message}`));
     return;
   }
-  state.byId = new Map(state.songs.map((s) => [s.id, s]));
   const fromUrl = (params.get("songs") || "")
     .split(",")
     .map(Number)
@@ -771,6 +1112,8 @@ async function init() {
   state.picked = [...new Set(fromUrl)].slice(0, MAX_PICKS);
   renderPicked();
   search();
+  window.addEventListener("popstate", route);
+  route();
 }
 
 init();

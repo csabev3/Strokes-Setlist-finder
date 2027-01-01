@@ -23,13 +23,14 @@ from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from setlist_finder import STROKES_MBID
 from setlist_finder.api.schemas import (
     Filters,
+    GapOut,
     Health,
     MatchOut,
     MatchResponse,
@@ -37,11 +38,14 @@ from setlist_finder.api.schemas import (
     SetlistSongOut,
     ShowDetail,
     ShowOut,
+    ShowVideoOut,
+    SongDetail,
     SongMomentOut,
     SongNoteOut,
     SongOut,
     VideoOut,
     VideosResponse,
+    YearPlays,
 )
 from setlist_finder.config import get_settings
 from setlist_finder.db import init_db, make_engine
@@ -119,6 +123,7 @@ def video_out(pick: VideoPick) -> VideoOut:
         duration_s=v.duration_s,
         score=pick.score,
         full_show=pick.full_show,
+        pro_shot=pick.pro_shot,
         start_s=pick.start_s,
         start_label=pick.start_label,
         song_moments=[SongMomentOut(song=m.song, start_s=m.start_s) for m in pick.song_moments],
@@ -193,8 +198,8 @@ def create_app(
         engine.dispose()
 
     app = FastAPI(
-        title="Strokes Setlist Finder",
-        description="Find the Strokes concerts whose setlists best match the songs you pick. "
+        title="The Strokes Setlist Finder",
+        description="Find the concerts by The Strokes whose setlists best match your songs. "
         "Setlist data from [setlist.fm](https://www.setlist.fm).",
         version="0.1.0",
         lifespan=lifespan,
@@ -223,6 +228,44 @@ def create_app(
         """Every song played live at least once, alphabetically (for the song picker)."""
         return [song_out(s) for s in sorted(index.songs.values(), key=lambda s: s.name.casefold())]
 
+    @app.get("/api/songs/{song_id}", response_model=SongDetail)
+    def song_detail(song_id: int, index: IndexDep, session: SessionDep) -> SongDetail:
+        """One song's live history: debut, last time, plays per year, longest gap,
+        where in the set it goes, and the best videos of it found so far."""
+        try:
+            stats = index.song_stats(song_id)
+        except KeyError:
+            raise HTTPException(404, "Song not found (or never played live)") from None
+        debut_note = session.scalar(
+            select(SetlistSong.info).where(
+                SetlistSong.setlist_id == stats.first.id, SetlistSong.song_id == song_id
+            )
+        )
+        cover = session.scalar(
+            select(exists().where(SetlistSong.song_id == song_id, SetlistSong.is_cover.is_(True)))
+        )
+        shows = {s.id: s for s in stats.shows}
+        videos = VideoFinder(session).song_videos(shows, stats.song.name)
+        gap = stats.longest_gap
+        return SongDetail(
+            **song_out(stats.song).model_dump(),
+            total_shows=stats.total_shows,
+            cover=bool(cover),
+            first=show_out(stats.first),
+            debut_note=debut_note or None,
+            last=show_out(stats.last),
+            per_year=[YearPlays(year=y, plays=p, shows=n) for y, p, n in stats.per_year],
+            longest_gap=gap
+            and GapOut(days=gap.days, before=show_out(gap.before), after=show_out(gap.after)),
+            openers=stats.openers,
+            closers=stats.closers,
+            encores=stats.encores,
+            videos=[
+                ShowVideoOut(show=show_out(shows[sid]), video=video_out(pick))
+                for sid, pick in videos
+            ],
+        )
+
     @app.get("/api/filters", response_model=Filters)
     def filters(index: IndexDep) -> Filters:
         """Year range, countries and tours (with show counts), for the filter menus."""
@@ -245,18 +288,24 @@ def create_app(
         year_to: Annotated[int | None, Query(ge=1990, le=2100)] = None,
         country: Annotated[str | None, Query(max_length=64)] = None,
         tour: Annotated[str | None, Query(max_length=255)] = None,
+        full_show: bool = False,
+        pro_shot: bool = False,
         exclude: Annotated[list[str] | None, Query(max_length=500)] = None,
     ) -> MatchResponse:
         """Shows ranked by how well they match the picked songs, with any cached videos.
 
         Ranking: match (coverage) first. Among shows with the same match, ones
         whose video best fits your songs come first (1 song: a clip of it or a
-        timestamped full show; 2+ songs: a full show), then any video, then ones
+        timestamped full show; 2+ songs: a full show; pro-shot beats phone-filmed
+        among equal fits), then any video, then ones
         not searched on YouTube yet, then ones known to have none; then weighted
         Jaccard; then most recent.
 
         Optional filters: `year_from`/`year_to` (inclusive), `country` and `tour`
-        (exact names, as listed by /api/filters). Page with `offset`/`limit`.
+        (exact names, as listed by /api/filters). `full_show` / `pro_shot`: only shows
+        with a video that is a full show / pro-shot (both: a pro-shot full show).
+        Those only know about shows already searched on YouTube. Page with
+        `offset`/`limit`.
 
         For "load more", pass the show ids already on screen as `exclude` instead
         of an offset: rankings shift as YouTube gets searched (a show found to have
@@ -274,13 +323,20 @@ def create_app(
 
         finder = VideoFinder(session)
         status = finder.video_status({m.show.id: m.matched for m in everything})
+        if full_show or pro_shot:
+            everything = [
+                m
+                for m in everything
+                if m.show.id in status and status[m.show.id].has(full_show, pro_shot)
+            ]
 
         def video_rank(show_id: str) -> int:
-            # A video made for your song(s) > any video > not searched yet > none.
+            # A video made for your song(s) > any video > not searched yet > none;
+            # pro-shot (festival/TV cameras) breaks ties between equally good fits.
             if show_id not in status:
                 return 1  # not searched: might have one
-            tier = status[show_id]
-            return 0 if tier is None else 2 + tier
+            fit = status[show_id].fit
+            return 0 if fit is None else 2 + fit
 
         def rank_key(m):
             return (
@@ -313,7 +369,11 @@ def create_app(
                     videos=[
                         video_out(p)
                         for p in rank_for_songs(
-                            videos.get(m.show.id, []), m.matched, event_date=m.show.event_date
+                            videos.get(m.show.id, []),
+                            m.matched,
+                            event_date=m.show.event_date,
+                            want_full_show=full_show,
+                            want_pro_shot=pro_shot,
                         )
                     ],
                     notes=notes.get(m.show.id, []),
@@ -346,6 +406,7 @@ def create_app(
             setlist_url=setlist.url,
             songs=[
                 SetlistSongOut(
+                    song_id=ss.song_id,
                     name=ss.song.name,
                     encore=ss.is_encore,
                     tape=ss.is_tape,

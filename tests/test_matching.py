@@ -138,3 +138,42 @@ def test_duplicate_listings_of_one_night_are_dropped():
         id="c", song_ids=frozenset({1}), **(night | {"event_date": date(2020, 10, 31)})
     )
     assert {s.id for s in drop_duplicate_listings([part, full, other_night])} == {"a", "c"}
+
+
+def test_song_stats():
+    def played(id_, day, order, encore=(), year=2020):
+        return Show(
+            id=id_,
+            event_date=date(year, 1, day),
+            url=f"u/{id_}",
+            song_ids=frozenset(order),
+            order=tuple(order),
+            encore=frozenset(encore),
+        )
+
+    idx = SetlistIndex(
+        [
+            played("a", 1, [3, 1, 2]),  # opens
+            played("b", 2, [1, 2, 3], encore=[3]),  # closes, in the encore
+            played("c", 3, [1, 2]),  # not played
+            played("d", 10, [1, 3, 2], year=2022),  # two years later
+        ],
+        NAMES,
+    )
+
+    stats = idx.song_stats(3)
+
+    assert [s.id for s in stats.shows] == ["a", "b", "d"]
+    assert stats.first.id == "a" and stats.last.id == "d"
+    assert stats.total_shows == 4
+    assert stats.per_year == [(2020, 2, 3), (2021, 0, 0), (2022, 1, 1)]
+    assert (stats.longest_gap.before.id, stats.longest_gap.after.id) == ("b", "d")
+    assert stats.longest_gap.days == (date(2022, 1, 10) - date(2020, 1, 2)).days
+    assert (stats.openers, stats.closers, stats.encores) == (1, 1, 1)
+
+
+def test_song_stats_for_a_song_played_once():
+    idx = SetlistIndex([show("x", {3})], NAMES)
+    stats = idx.song_stats(3)
+    assert stats.longest_gap is None
+    assert stats.per_year == [(2020, 1, 1)]

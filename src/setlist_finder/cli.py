@@ -7,10 +7,13 @@ uv run python -m setlist_finder match "Eternal Summer" "Hard to Explain" --video
 uv run python -m setlist_finder videos --limit 90   # search YouTube for un-searched shows
 uv run python -m setlist_finder videos --rescore    # re-rank stored videos (free)
 uv run python -m setlist_finder videos --refresh    # re-fetch stored videos' details (~1 unit/50)
+uv run python -m setlist_finder add-video https://youtu.be/KJWWMTQxPyE 348bd9b --pro  # by hand
+uv run python -m setlist_finder pro-shot --file data/pro_shot_reviews.csv  # reviewed labels
 uv run python -m setlist_finder serve --reload      # web API on http://127.0.0.1:8000
 """
 
 import argparse
+import csv
 import logging
 import sys
 from contextlib import nullcontext
@@ -23,11 +26,13 @@ from setlist_finder.config import get_settings
 from setlist_finder.db import init_db, make_engine, session_scope
 from setlist_finder.ingest import SetlistIngester
 from setlist_finder.matching import SetlistIndex, UnknownSongError
-from setlist_finder.models import Setlist, SetlistSong, Song
+from setlist_finder.models import Setlist, SetlistSong, Song, Video
 from setlist_finder.quota import DailyQuota, QuotaExceeded
 from setlist_finder.setlistfm import SetlistFmClient
 from setlist_finder.videos import VideoFinder
 from setlist_finder.youtube.client import YouTubeClient
+from setlist_finder.youtube.scoring import MIN_SCORE
+from setlist_finder.youtube.text import parse_video_id
 
 
 def cmd_init_db(_: argparse.Namespace) -> None:
@@ -130,6 +135,59 @@ def cmd_videos(args: argparse.Namespace) -> None:
         print(f"Searched YouTube for {n} shows.")
 
 
+def cmd_add_video(args: argparse.Namespace) -> None:
+    """Attach a video found by a person to a show (1 unit: fetches its details)."""
+    try:
+        video_id = parse_video_id(args.video)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    engine = make_engine()
+    init_db(engine)
+    with session_scope(engine) as session:
+        setlist = session.get(Setlist, args.show_id)
+        if setlist is None:
+            raise SystemExit(f"No show with setlist id {args.show_id!r}.")
+        with make_youtube_client(engine) as client:
+            found = client.videos([video_id])
+        if not found:
+            raise SystemExit(f"YouTube has no public video {video_id!r}.")
+        pro_shot = True if args.pro else False if args.not_pro else None
+        row = VideoFinder(session).add_manual(setlist, found[0], pro_shot=pro_shot)
+        shown = (
+            "shown" if row.score >= MIN_SCORE else "hidden: YouTube won't play it on other sites"
+        )
+        print(f"Added {found[0].title!r} to {setlist.event_date} ({shown}).")
+
+
+def read_pro_shot_reviews(path: str) -> dict[str, bool | None]:
+    """video id -> True/False from a reviews CSV ("unsure" -> None: leave to the guess)."""
+    with open(path, encoding="utf-8", newline="") as f:
+        lines = (line for line in f if not line.startswith("#"))
+        verdicts = {"yes": True, "no": False, "unsure": None}
+        return {row["video_id"]: verdicts[row["pro_shot"]] for row in csv.DictReader(lines)}
+
+
+def cmd_pro_shot(args: argparse.Namespace) -> None:
+    """Mark videos as pro-shot or not by hand (no quota: only changes our DB)."""
+    if args.file:
+        labels = read_pro_shot_reviews(args.file)
+    else:
+        value = None if args.auto else not args.no
+        try:
+            labels = {parse_video_id(v): value for v in args.videos}
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
+    engine = make_engine()
+    init_db(engine)
+    with session_scope(engine) as session:
+        found = 0
+        for video_id, value in labels.items():
+            if video := session.get(Video, video_id):
+                video.pro_shot = value
+                found += 1
+    print(f"Updated {found} of {len(labels)} videos ({len(labels) - found} not in this database).")
+
+
 def cmd_match(args: argparse.Namespace) -> None:
     engine = make_engine()
     init_db(engine)
@@ -217,6 +275,22 @@ def main() -> None:
     )
     p.add_argument("--artist-mbid", default=STROKES_MBID, help="MusicBrainz artist id")
     p.set_defaults(func=cmd_videos)
+
+    p = sub.add_parser("add-video", parents=[common], help="attach a video to a show by hand")
+    p.add_argument("video", help="YouTube link or video id")
+    p.add_argument("show_id", help="setlist.fm setlist id (end of the setlist page's URL)")
+    pro = p.add_mutually_exclusive_group()
+    pro.add_argument("--pro", action="store_true", help="mark as filmed by festival/TV cameras")
+    pro.add_argument("--not-pro", action="store_true", help="mark as not pro-shot")
+    p.set_defaults(func=cmd_add_video)
+
+    p = sub.add_parser("pro-shot", parents=[common], help="mark videos as pro-shot by hand")
+    p.add_argument("videos", nargs="*", help="YouTube links or ids")
+    which = p.add_mutually_exclusive_group()
+    which.add_argument("--no", action="store_true", help="mark as not pro-shot")
+    which.add_argument("--auto", action="store_true", help="forget the mark; guess again")
+    which.add_argument("--file", help="apply a reviews CSV (data/pro_shot_reviews.csv)")
+    p.set_defaults(func=cmd_pro_shot)
 
     p = sub.add_parser("serve", parents=[common], help="run the web API")
     p.add_argument("--host", default="127.0.0.1")

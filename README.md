@@ -1,6 +1,6 @@
-# Strokes Setlist Finder
+# The Strokes Setlist Finder
 
-Pick a few Strokes songs and find the concerts whose setlists match them best,
+Pick a few songs by The Strokes and find the concerts whose setlists match them best,
 ranked by closeness, with a YouTube video of the show when one exists.
 
 setlist.fm shows one concert, or one song's stats, at a time. This project pulls

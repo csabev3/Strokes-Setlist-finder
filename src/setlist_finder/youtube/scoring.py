@@ -97,6 +97,53 @@ def looks_like_full_show(title: str, duration_s: int | None) -> bool:
     return bool(_FULL_SHOW_TITLE.search(normalize(title)))
 
 
+# ---- pro-shot: filmed by the festival/TV cameras (better sound) ------------------
+# Applied at query time as a ranking preference, not as evidence of *which* show a
+# video is: that's still score_video()'s job. All patterns run on normalize()d text
+# (lowercase, no accents, punctuation -> spaces), so "#Shorts" is "shorts".
+
+# Channels of festivals, broadcasters and TV shows, and the band's own.
+_PRO_CHANNEL = re.compile(
+    r"^(?:the strokes|thestrokesvevo)$"
+    r"|\b(?:vevo|bbc|arte|kexp|npr|siriusxm|mtv|multishow|globoplay|canal bis"
+    r"|coachella|lollapalooza|corona capital|primavera sound|glastonbury|rock in rio"
+    r"|austin city limits|governors ball|outside lands|summer sonic|fuji rock"
+    r"|reading (?:and )?leeds|rock werchter|mad cool|nos alive|osheaga|pitchfork"
+    r"|saturday night live|snl|tonight show|late show|late night|jimmy kimmel|letterman"
+    r"|conan|jools holland|later with|world music festivals|exelixis)\b"
+)
+# Title words that say it's a broadcast, or has desk (soundboard) audio, and TV
+# shows (nobody films SNL on a phone). Not "festival + full set": reviewing every
+# stored video showed fans film whole festival sets too (data/pro_shot_reviews.csv).
+_PRO_TITLE = re.compile(
+    r"\b(?:pro ?shot|webcast|live ?stream|broadcast|transmission|transmision|hdtv"
+    r"|soundboard|sbd"
+    r"|snl|saturday night live|tonight show|late show|late night|kimmel|letterman"
+    r"|conan|jools holland|mtv)\b"
+)
+# Words only a fan's phone video has. They veto the title-based signals above.
+_FAN_FILMED = re.compile(
+    r"\b(?:shorts|pov|front row|from the (?:pit|crowd|floor|rail|barricade)|barricade"
+    r"|my view|cheap seats|crowd view|vertical|iphone|gopro|fancam|fan cam)\b"
+)
+
+
+def looks_pro_shot(title: str, channel: str, duration_s: int | None) -> bool:
+    """Filmed by the festival's or a TV show's cameras (or with soundboard audio),
+    not on a fan's phone: the sound is usually far better.
+
+    A guess from the channel and the title; see the patterns above. It misses
+    re-uploads with plain titles, so videos people checked are marked by hand
+    (`pro-shot` command, data/pro_shot_reviews.csv) and that wins over this guess.
+    """
+    if _PRO_CHANNEL.search(normalize(channel)):
+        return True
+    title = normalize(title)
+    if _FAN_FILMED.search(title):
+        return False
+    return bool(_PRO_TITLE.search(title))
+
+
 def place_tokens(show: ShowContext) -> set[str]:
     words = normalize(f"{show.venue or ''} {show.city or ''}").split()
     return {w for w in words if len(w) > 2 and w not in _STOPWORDS}

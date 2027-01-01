@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Strokes Setlist Finder</title>
+    <title>The Strokes Setlist Finder</title>
     <meta
       name="description"
-      content="Pick Strokes songs and find the concerts whose setlists match them best, with video."
+      content="Pick songs by The Strokes and find the concerts whose setlists match them best, with video."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -22,7 +22,7 @@
          two windows in one centred column: search, then results as a compact list
          (rows open in place to show songs, notes and the video). -->
     <header class="osbar">
-      <span class="osbar__start">STROKES SETLIST FINDER</span>
+      <span class="osbar__start">THE STROKES SETLIST FINDER</span>
       <span class="osbar__clock" id="clock" aria-hidden="true"></span>
     </header>
 
@@ -58,11 +58,11 @@
 
     <main class="desktop">
       <h1 class="desk-title">
-        Strokes Setlist Finder<span class="cursor" aria-hidden="true"></span>
+        The Strokes Setlist <span class="nowrap">Finder<span class="cursor" aria-hidden="true"></span></span>
       </h1>
       <p class="desk-tagline">Pick the songs you love. Find the shows that played them.</p>
 
-      <section class="window" aria-label="Search">
+      <section class="window window--search" aria-label="Search">
         <div class="titlebar">
           <span class="titlebar__name">search.exe</span>
           <span class="titlebar__controls" aria-hidden="true"><i>_</i><i>□</i><i>✕</i></span>
@@ -104,6 +104,12 @@
             <label>Tour
               <select id="tour"><option value="">Any tour</option></select>
             </label>
+            <label class="check" title="Only shows with a video of the whole set">
+              <input type="checkbox" id="full-show" /> Full show
+            </label>
+            <label class="check" title="Only shows with footage from festival or TV cameras (better sound)">
+              <input type="checkbox" id="pro-shot" /> Pro-shot
+            </label>
             <button type="button" class="btn" id="reset-filters">Reset</button>
           </fieldset>
         </div>
@@ -118,6 +124,16 @@
           <div id="status" class="status" aria-live="polite"></div>
           <ol id="results" class="results"></ol>
         </div>
+      </section>
+
+      <!-- A song's (or later, a show's) own page, opened from links like #/song/12.
+           The search and results stay in the page, hidden, so "back" finds them as left. -->
+      <section class="window window--page" id="page" hidden>
+        <div class="titlebar">
+          <span class="titlebar__name" id="page-title">song.exe</span>
+          <span class="titlebar__controls" aria-hidden="true"><i>_</i><i>□</i><i>✕</i></span>
+        </div>
+        <div class="window__body" id="page-body"></div>
       </section>
 
       <footer class="site-footer">

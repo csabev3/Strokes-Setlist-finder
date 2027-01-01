@@ -9,9 +9,11 @@ from setlist_finder.youtube.scoring import (
     MIN_SCORE,
     ShowContext,
     date_patterns,
+    looks_pro_shot,
     normalize,
     score_video,
 )
+from setlist_finder.youtube.text import parse_video_id
 
 SHOW = ShowContext(date(2022, 3, 25), "Autódromo de Interlagos", "São Paulo")
 
@@ -281,3 +283,64 @@ def test_song_names_only_count_for_short_spots():
     plain = score_video(video("The Strokes Reptilia 2022"), SHOW)
     with_songs = score_video(video("The Strokes Reptilia 2022"), concert)
     assert plain.score == with_songs.score
+
+
+@pytest.mark.parametrize(
+    ("title", "channel", "duration_s"),
+    [
+        ("The Strokes - Last Nite (Ao Vivo) | Primavera Sound 2026", "Música Multishow", 183),
+        ("The Strokes - Reptilia (Live)", "The Strokes", 220),
+        ("The Strokes - Someday (Lollapalooza webcast)", "fan", 200),
+        ("The Strokes - Outside Lands 2021 HD", "World Music Festivals CH5", 3726),
+        ("The Strokes - Irving Plaza 2021 (soundboard audio)", "fan", 3312),
+        ("The Strokes - The Adults Are Talking (Live SNL)", "fan", 240),  # TV show
+        ("The Strokes - Live at MTV $2 Dollar Bill Concert", "gigarchive", 3780),
+    ],
+)
+def test_looks_pro_shot(title, channel, duration_s):
+    assert looks_pro_shot(title, channel, duration_s)
+
+
+@pytest.mark.parametrize(
+    ("title", "duration_s"),
+    [
+        ("The Strokes - Live at United Center, Chicago 6/17/26", 4255),  # fan-filmed arena show
+        ("The Strokes - Someday - Lollapalooza Argentina 2017", 132),  # fan clip at a festival
+        ("The Strokes FULL SET from the pit - Lollapalooza 2022", 4800),  # says it's a fan's
+        # A whole festival set isn't proof: fans film those too.
+        ("The Strokes México 26 Corona Capital 4K Full Concert", 5520),
+        ("The Strokes Coachella 2026 #shorts webcast", 40),
+    ],
+)
+def test_fan_filmed_is_not_pro_shot(title, duration_s):
+    assert not looks_pro_shot(title, "fan", duration_s)
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://youtu.be/KJWWMTQxPyE?si=8fxM86xux3dOlqni",
+        "https://www.youtube.com/watch?v=KJWWMTQxPyE&t=30s",
+        "https://www.youtube.com/watch?feature=share&v=KJWWMTQxPyE",
+        "https://youtube.com/shorts/KJWWMTQxPyE",
+        "KJWWMTQxPyE",
+    ],
+)
+def test_parse_video_id(link):
+    assert parse_video_id(link) == "KJWWMTQxPyE"
+
+
+def test_parse_video_id_rejects_other_links():
+    with pytest.raises(ValueError):
+        parse_video_id("https://example.com/watch?v=nope")
+
+
+def test_pro_shot_reviews_file_parses():
+    from pathlib import Path
+
+    from setlist_finder.cli import read_pro_shot_reviews
+
+    path = Path(__file__).parent.parent / "data" / "pro_shot_reviews.csv"
+    labels = read_pro_shot_reviews(str(path))
+    assert labels["KJWWMTQxPyE"] is True  # Summer Sonic 2026 broadcast re-upload
+    assert set(labels.values()) <= {True, False, None}

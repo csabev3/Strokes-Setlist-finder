@@ -36,6 +36,7 @@ from setlist_finder.youtube.scoring import (
     MIN_SCORE,
     ShowContext,
     looks_like_full_show,
+    looks_pro_shot,
     score_video,
 )
 from setlist_finder.youtube.text import normalize
@@ -96,6 +97,7 @@ class VideoPick:
     song_moments: tuple[SongMoment, ...] = field(default=())  # chapters for picked songs
     # Picked songs absent from the video's own tracklist (only known when it has one)
     missing_songs: tuple[str, ...] = field(default=())
+    pro_shot: bool = False  # festival/TV cameras: better sound than a phone
 
     # Shortcuts so a pick can be used like the ShowVideo it wraps.
     @property
@@ -139,7 +141,21 @@ def pick_video(sv: ShowVideo, songs: list[str], event_date: date | None) -> Vide
         start_label=start_label,
         song_moments=tuple(sorted(moments, key=lambda m: m.start_s)),
         missing_songs=missing,
+        pro_shot=is_pro_shot(video),
     )
+
+
+def is_pro_shot(video: Video) -> bool:
+    """Set by hand if someone did, otherwise guessed from title, channel and length."""
+    if video.pro_shot is not None:
+        return video.pro_shot
+    return looks_pro_shot(video.title, video.channel, video.duration_s)
+
+
+def video_fit(pick: VideoPick, songs: list[str]) -> int:
+    """song_tier() with pro-shot as the tie-breaker, as one number (0-7): among
+    videos that fit your songs equally well, the festival/TV-camera one wins."""
+    return song_tier(pick, songs) * 2 + pick.pro_shot
 
 
 def _names_a_song(pick: VideoPick, songs: list[str]) -> bool:
@@ -178,17 +194,41 @@ def rank_for_songs(
     songs: Iterable[str] = (),
     limit: int = 3,
     event_date: date | None = None,
+    want_full_show: bool = False,
+    want_pro_shot: bool = False,
 ) -> list[VideoPick]:
-    """Order a show's videos for the songs a user picked: song_tier(), then the
-    number of your songs timestamped, then score.
+    """Order a show's videos for the songs a user picked: song_tier(), then
+    pro-shot over phone-filmed, then the number of your songs timestamped, then score.
 
     Scores are stored per show; which songs a user picked is only known at query
     time, so this preference is applied here rather than baked into the score.
     """
     songs = list(songs)
     picks = [pick_video(sv, songs, event_date) for sv in videos]
-    picks.sort(key=lambda p: (song_tier(p, songs), len(p.song_moments), p.score), reverse=True)
+
+    def wanted(p: VideoPick) -> bool:  # what the user filtered for comes first
+        return (p.full_show or not want_full_show) and (p.pro_shot or not want_pro_shot)
+
+    picks.sort(
+        key=lambda p: (wanted(p), video_fit(p, songs), len(p.song_moments), p.score),
+        reverse=True,
+    )
     return picks[:limit]
+
+
+MANUAL_SCORE = 1.0
+
+
+def _apply_score(row: ShowVideo, yt: YouTubeVideo, context: ShowContext) -> None:
+    """Set a candidate's score and reasons. A hand-added video keeps full marks,
+    unless YouTube won't play it here (then it's hidden like any other)."""
+    result = score_video(yt, context)
+    if row.manual and yt.embeddable:
+        row.score = MANUAL_SCORE
+        row.reasons = "\n".join(["added by hand: a person checked it's this show", *result.reasons])
+    else:
+        row.score = result.score
+        row.reasons = "\n".join(result.reasons)
 
 
 def _best_show_for_video():
@@ -202,6 +242,19 @@ def _best_show_for_video():
         select(func.max(other.score)).where(other.video_id == ShowVideo.video_id).scalar_subquery()
     )
     return ShowVideo.score >= best
+
+
+@dataclass
+class VideoStatus:
+    """A searched show's videos, summed up."""
+
+    fit: int | None = None  # video_fit() of its best video (0-7); None = no video
+    # (full_show, pro_shot) of each video that fits the songs (song_tier() >= 1)
+    kinds: set[tuple[bool, bool]] = field(default_factory=set)
+
+    def has(self, full_show: bool = False, pro_shot: bool = False) -> bool:
+        """Has one video that is all of what's asked (e.g. a pro-shot full show)."""
+        return any((f or not full_show) and (p or not pro_shot) for f, p in self.kinds)
 
 
 class VideoFinder:
@@ -255,12 +308,11 @@ class VideoFinder:
                 result[row.setlist_id].append(row)
         return result
 
-    def video_status(self, matched: dict[str, list[str]]) -> dict[str, int | None]:
-        """How well each *searched* show's best video fits its matched songs.
+    def video_status(self, matched: dict[str, list[str]]) -> dict[str, "VideoStatus"]:
+        """What videos each *searched* show has, for ranking and filtering.
 
-        `matched` maps show id -> the picked songs it played. Returns show id ->
-        song_tier() of its best video (0-3), or None if it has no video.
-        Un-searched shows are left out.
+        `matched` maps show id -> the picked songs it played. Un-searched shows
+        are left out (we don't know yet).
         """
         if not matched:
             return {}
@@ -269,7 +321,7 @@ class VideoFinder:
                 select(VideoSearch.setlist_id).where(VideoSearch.setlist_id.in_(list(matched)))
             )
         )
-        status: dict[str, int | None] = dict.fromkeys(searched)
+        status = {show_id: VideoStatus() for show_id in searched}
         rows = self.session.execute(
             select(ShowVideo, Setlist.event_date)
             .join(Setlist, Setlist.id == ShowVideo.setlist_id)
@@ -282,10 +334,52 @@ class VideoFinder:
         )
         for sv, event_date in rows:
             songs = matched[sv.setlist_id]
-            tier = song_tier(pick_video(sv, songs, event_date), songs)
-            best = status[sv.setlist_id]
-            status[sv.setlist_id] = tier if best is None else max(best, tier)
+            pick = pick_video(sv, songs, event_date)
+            s = status[sv.setlist_id]
+            fit = video_fit(pick, songs)
+            s.fit = fit if s.fit is None else max(s.fit, fit)
+            if song_tier(pick, songs) >= 1:  # only videos that serve your songs count
+                s.kinds.add((pick.full_show, pick.pro_shot))
         return status
+
+    def song_videos(
+        self, show_ids: Iterable[str], song: str, limit: int = 6
+    ) -> list[tuple[str, VideoPick]]:
+        """The best cached videos of one song across many shows, as (show id, pick).
+
+        Only videos that are about the song itself count (song_tier() 2+: a clip
+        of it, or a longer video with a timestamp for it); a full show that just
+        contains it somewhere isn't worth showing on a song page. Best first:
+        tier, then pro-shot, then score, at most one per show unless there aren't enough.
+        Free: reads the cache, never searches YouTube.
+        """
+        show_ids = list(show_ids)
+        if not show_ids:
+            return []
+        rows = self.session.execute(
+            select(ShowVideo, Setlist.event_date)
+            .join(Setlist, Setlist.id == ShowVideo.setlist_id)
+            .where(
+                ShowVideo.setlist_id.in_(show_ids),
+                ShowVideo.score >= MIN_SCORE,
+                _best_show_for_video(),
+            )
+            .options(selectinload(ShowVideo.video))
+        )
+        found = []
+        for sv, event_date in rows:
+            pick = pick_video(sv, [song], event_date)
+            tier = song_tier(pick, [song])
+            if tier >= 2:
+                found.append((video_fit(pick, [song]), pick.score, sv.setlist_id, pick))
+        found.sort(key=lambda f: (f[0], f[1]), reverse=True)
+        # One clip per show first (more variety), then seconds if there's room.
+        seen: set[str] = set()
+        firsts, seconds = [], []
+        for _, _, setlist_id, pick in found:
+            (seconds if setlist_id in seen else firsts).append((setlist_id, pick))
+            seen.add(setlist_id)
+        return (firsts + seconds)[:limit]
 
     # ---- calling YouTube (costs quota) ------------------------------------
 
@@ -315,18 +409,34 @@ class VideoFinder:
         context = show_context(setlist)
         rows = []
         for yt in videos:
-            result = score_video(yt, context)
-            rows.append(
-                self.session.merge(
-                    ShowVideo(
-                        setlist_id=setlist.id,
-                        video_id=yt.id,
-                        score=result.score,
-                        reasons="\n".join(result.reasons),
-                    )
-                )
-            )
+            row = self.session.get(ShowVideo, (setlist.id, yt.id))
+            if row is None:
+                row = ShowVideo(setlist_id=setlist.id, video_id=yt.id, score=0.0)
+                self.session.add(row)
+            _apply_score(row, yt, context)
+            rows.append(row)
         return rows
+
+    def add_manual(
+        self, setlist: Setlist, yt: YouTubeVideo, pro_shot: bool | None = None
+    ) -> ShowVideo:
+        """Attach a video a person found to a show: always accepted (unless YouTube
+        won't let it play here), even when its title gives score_video() nothing to
+        go on (e.g. "Ode To The Mets (Live SS Japón 2026)"). Uses no search quota.
+
+        The show isn't marked as searched, so its normal search still runs later.
+        """
+        video = self.session.merge(Video(**yt.model_dump()))
+        if pro_shot is not None:
+            video.pro_shot = pro_shot
+        row = self.session.get(ShowVideo, (setlist.id, yt.id))
+        if row is None:
+            row = ShowVideo(setlist_id=setlist.id, video_id=yt.id, score=0.0)
+            self.session.add(row)
+        row.manual = True
+        _apply_score(row, yt, show_context(setlist))
+        self.session.commit()
+        return row
 
     def _candidates(self, setlist_ids: list[str]) -> list[YouTubeVideo]:
         """Every stored video that came up for any of these shows."""
@@ -443,9 +553,7 @@ class VideoFinder:
             .options(selectinload(ShowVideo.setlist).selectinload(Setlist.venue))
         )
         for row in rows:
-            result = score_video(yt, show_context(row.setlist))
-            row.score = result.score
-            row.reasons = "\n".join(result.reasons)
+            _apply_score(row, yt, show_context(row.setlist))
         self.session.commit()
         return True
 
@@ -493,10 +601,6 @@ class VideoFinder:
             )
         }
         for row in rows:
-            result = score_video(
-                _to_youtube_video(row.video), show_context(setlists[row.setlist_id])
-            )
-            row.score = result.score
-            row.reasons = "\n".join(result.reasons)
+            _apply_score(row, _to_youtube_video(row.video), show_context(setlists[row.setlist_id]))
         self.session.commit()
         return len(rows)

@@ -284,3 +284,76 @@ def test_report_unplayable_hides_the_video(engine):
     assert client.get(f"/api/shows/{SF_SHOW}/videos").json()["videos"] == []
     assert client.post("/api/videos/nope/unplayable").status_code == 404
     assert client.post("/api/videos/bad%20id!/unplayable").status_code == 422
+
+
+def test_song_detail(engine):
+    client = make_client(engine)
+    closer = client.get(f"/api/shows/{SF_SHOW}").json()["songs"][-1]
+
+    body = client.get(f"/api/songs/{closer['song_id']}").json()
+
+    assert body["name"] == closer["name"]
+    assert body["play_count"] == 1 and body["total_shows"] == 1
+    assert body["cover"] is True
+    assert body["first"]["id"] == body["last"]["id"] == SF_SHOW
+    assert body["per_year"] == [{"year": 2006, "plays": 1, "shows": 1}]
+    assert body["longest_gap"] is None
+    assert (body["openers"], body["closers"], body["encores"]) == (0, 1, 1)
+    assert body["videos"] == []
+
+
+def test_song_detail_lists_clips_of_the_song_but_not_plain_full_shows(engine):
+    clip = YouTubeVideo(
+        id="clip",
+        title="The Strokes - Hard to Explain - Golden Gate Park San Francisco 08/12/2006",
+        description="",
+        channel="fan",
+        published_at=datetime(2006, 8, 14, tzinfo=UTC),
+        duration_s=200,
+    )
+    client = make_client(engine, FakeYouTube([GOOD, clip]))
+    client.get(f"/api/shows/{SF_SHOW}/videos")  # search once, fills the cache
+
+    body = client.get(f"/api/songs/{song_id(client, 'Hard to Explain')}").json()
+
+    assert [v["video"]["id"] for v in body["videos"]] == ["clip"]
+    assert body["videos"][0]["show"]["id"] == SF_SHOW
+
+
+def test_unknown_song_is_404(engine):
+    assert make_client(engine).get("/api/songs/999").status_code == 404
+
+
+def test_match_filters_by_video_kind(engine):
+    client = make_client(engine, FakeYouTube([GOOD]))  # GOOD: a full show, fan-filmed
+    client.get(f"/api/shows/{SF_SHOW}/videos")
+    ids = {"song_ids": [song_id(client, "Juicebox")]}
+
+    def shows(**flags):
+        return [
+            r["show"]["id"] for r in client.get("/api/match", params=ids | flags).json()["results"]
+        ]
+
+    assert shows(full_show=True) == [SF_SHOW]
+    assert shows(pro_shot=True) == []
+    assert shows(full_show=True, pro_shot=True) == []
+
+
+def test_pro_filter_counts_only_videos_of_your_songs_and_shows_them_first(engine):
+    pro_clip = GOOD.model_copy(
+        update={
+            "id": "proclip",
+            "title": "The Strokes - Juicebox - San Francisco 2006 webcast",
+            "duration_s": 220,
+        }
+    )
+    client = make_client(engine, FakeYouTube([GOOD, pro_clip]))
+    client.get(f"/api/shows/{SF_SHOW}/videos")
+
+    def match(song):
+        params = {"song_ids": [song_id(client, song)], "pro_shot": True}
+        return client.get("/api/match", params=params).json()["results"]
+
+    [juicebox] = match("Juicebox")
+    assert juicebox["videos"][0]["id"] == "proclip"
+    assert match("Hard to Explain") == []  # its only pro video is of another song

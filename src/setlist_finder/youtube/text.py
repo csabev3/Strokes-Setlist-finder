@@ -20,6 +20,22 @@ _MONTH_TYPOS = {
 }  # fmt: skip
 
 
+_VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_VIDEO_URL = re.compile(
+    r"(?:youtu\.be/|youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|embed/|live/))([A-Za-z0-9_-]{11})"
+)
+
+
+def parse_video_id(text: str) -> str:
+    """The 11-character video id from a YouTube link (any common form) or a bare id."""
+    text = text.strip()
+    if _VIDEO_ID.match(text):
+        return text
+    if match := _VIDEO_URL.search(text):
+        return match.group(1)
+    raise ValueError(f"Not a YouTube video link or id: {text!r}")
+
+
 def normalize(text: str) -> str:
     """Lowercase, strip accents and punctuation: "São Paulo!" -> "sao paulo"."""
     text = unicodedata.normalize("NFKD", text)

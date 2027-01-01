@@ -29,6 +29,9 @@ class VideoOut(BaseModel):
     duration_s: int | None
     score: float = Field(description="How likely this is footage of the show, 0-1")
     full_show: bool = Field(description="Looks like a recording of the whole set")
+    pro_shot: bool = Field(
+        description="Filmed by festival/TV cameras (or soundboard audio): better sound"
+    )
     start_s: int | None = Field(
         None, description="Where to start playing (a chapter for your song or this show)"
     )
@@ -82,6 +85,7 @@ class MatchResponse(BaseModel):
 
 
 class SetlistSongOut(BaseModel):
+    song_id: int
     name: str
     encore: bool
     tape: bool
@@ -91,6 +95,39 @@ class SetlistSongOut(BaseModel):
 
 class ShowDetail(ShowOut):
     songs: list[SetlistSongOut]
+
+
+class YearPlays(BaseModel):
+    year: int
+    plays: int = Field(description="Shows that year that played the song")
+    shows: int = Field(description="All shows that year")
+
+
+class GapOut(BaseModel):
+    days: int
+    before: ShowOut = Field(description="Last time played before the gap")
+    after: ShowOut = Field(description="First time played after it")
+
+
+class ShowVideoOut(BaseModel):
+    show: ShowOut
+    video: VideoOut
+
+
+class SongDetail(SongOut):
+    total_shows: int = Field(description="All shows, for 'played at X% of shows'")
+    cover: bool = Field(description="A cover of another artist's song")
+    first: ShowOut = Field(description="Live debut (first show we have it at)")
+    debut_note: str | None = Field(None, description="setlist.fm's note on it at that show")
+    last: ShowOut
+    per_year: list[YearPlays] = Field(description="From the debut year to the last year played")
+    longest_gap: GapOut | None = Field(description="Longest wait between two performances")
+    openers: int
+    closers: int
+    encores: int
+    videos: list[ShowVideoOut] = Field(
+        description="Best videos of the song found so far (cached only)"
+    )
 
 
 class VideosResponse(BaseModel):
