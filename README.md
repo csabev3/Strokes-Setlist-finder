@@ -41,8 +41,8 @@ setlist.fm API ──► SetlistFmClient ──► SetlistIngester ──► Pos
 - **`ingest.py`**: saves setlists, venues and songs. Song names are normalized
   (case, curly quotes, spacing), so the same song always maps to one row. Re-running
   is safe: a setlist is only rewritten when its setlist.fm `versionId` changes.
-- **Weekly refresh** ([`.github/workflows/refresh.yml`](.github/workflows/refresh.yml)):
-  a free GitHub Actions job runs `ingest` every Monday to pick up new shows, then
+- **Monthly refresh** ([`.github/workflows/refresh.yml`](.github/workflows/refresh.yml)):
+  a free GitHub Actions job runs `ingest` on the 1st of each month to pick up new shows, then
   searches YouTube for up to 10 of them. Quota use is counted in the database, so
   the job and the website share the same daily limits.
 - **`models.py`**: the schema (SQLAlchemy 2.0):
