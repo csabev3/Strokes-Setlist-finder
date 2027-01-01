@@ -1,0 +1,35 @@
+# Once a week: pull new/changed setlists from setlist.fm into Neon, then look for
+# YouTube videos of up to 10 shows that haven't been searched yet (~1,000 of the
+# 10,000 daily quota units). Both commands count their API use in the database,
+# so this can never go over the daily limits, even alongside the website.
+#
+# Needs three repository secrets (Settings > Secrets and variables > Actions):
+# DATABASE_URL, SETLISTFM_API_KEY, YOUTUBE_API_KEY.
+name: Weekly refresh
+
+on:
+  schedule:
+    - cron: "0 9 * * 1" # Mondays 09:00 UTC (5 am Toronto)
+  workflow_dispatch: # also a "Run workflow" button on the Actions tab
+
+concurrency:
+  group: refresh # never two refreshes at once
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SETLISTFM_API_KEY: ${{ secrets.SETLISTFM_API_KEY }}
+      YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked --no-dev
+      - name: Fetch setlists from setlist.fm
+        run: uv run python -m setlist_finder ingest -v
+      - name: Find videos for up to 10 new shows
+        run: uv run python -m setlist_finder videos --limit 10

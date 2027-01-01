@@ -1,5 +1,7 @@
 # The Strokes Setlist Finder
 
+[![CI](https://github.com/csabev3/Strokes-Setlist-finder/actions/workflows/ci.yml/badge.svg)](https://github.com/csabev3/Strokes-Setlist-finder/actions/workflows/ci.yml)
+
 Pick a few songs by The Strokes and find the concerts whose setlists match them best,
 ranked by closeness, with a YouTube video of the show when one exists.
 
@@ -39,6 +41,10 @@ setlist.fm API ──► SetlistFmClient ──► SetlistIngester ──► Pos
 - **`ingest.py`**: saves setlists, venues and songs. Song names are normalized
   (case, curly quotes, spacing), so the same song always maps to one row. Re-running
   is safe: a setlist is only rewritten when its setlist.fm `versionId` changes.
+- **Weekly refresh** ([`.github/workflows/refresh.yml`](.github/workflows/refresh.yml)):
+  a free GitHub Actions job runs `ingest` every Monday to pick up new shows, then
+  searches YouTube for up to 10 of them. Quota use is counted in the database, so
+  the job and the website share the same daily limits.
 - **`models.py`**: the schema (SQLAlchemy 2.0):
 
   | table           | one row per…                                          |
