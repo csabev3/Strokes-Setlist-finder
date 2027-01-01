@@ -16,6 +16,7 @@ so ~95 shows/day on YouTube's free 10,000 units. Hence:
 """
 
 import logging
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -53,14 +54,18 @@ def show_context(setlist: Setlist) -> ShowContext:
         venue=venue.name if venue else None,
         city=venue.city if venue else None,
         songs=tuple(ss.song.name for ss in setlist.songs if not ss.is_tape),
+        event=setlist.event_name,
     )
 
 
 def build_query(setlist: Setlist, artist_name: str = "The Strokes") -> str:
-    """e.g. 'The Strokes Autódromo de Interlagos São Paulo 2022'."""
-    venue = setlist.venue
+    """e.g. 'The Strokes Autódromo de Interlagos São Paulo 2022', or with an event
+    name, 'The Strokes Austin City Limits 2025': people title videos after the
+    festival, not the stage setlist.fm lists as the venue ("T-Mobile Stage")."""
     parts = [artist_name]
-    if venue:
+    if setlist.event_name:
+        parts.append(re.sub(r"\s*\(.*?\)", "", setlist.event_name))  # drop "(Weekend 1)"
+    elif venue := setlist.venue:
         parts += [venue.name, venue.city or ""]
     parts.append(str(setlist.event_date.year))
     return " ".join(p for p in parts if p)

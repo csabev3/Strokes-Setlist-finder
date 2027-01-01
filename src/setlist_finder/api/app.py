@@ -39,6 +39,7 @@ from setlist_finder.api.schemas import (
     ShowDetail,
     ShowOut,
     ShowVideoOut,
+    SimilarShow,
     SongDetail,
     SongMomentOut,
     SongNoteOut,
@@ -136,6 +137,7 @@ def show_out(show: Show) -> ShowOut:
     return ShowOut(
         id=show.id,
         date=show.event_date,
+        event=show.event,
         venue=show.venue,
         city=show.city,
         country=show.country,
@@ -382,6 +384,31 @@ def create_app(
             ],
         )
 
+    @app.get("/api/shows", response_model=list[ShowOut])
+    def find_shows(
+        q: Annotated[str, Query(min_length=1, max_length=100)],
+        index: IndexDep,
+        limit: Annotated[int, Query(ge=1, le=20)] = 6,
+    ) -> list[ShowOut]:
+        """Shows by name, venue, city, country or year: "$2 bill", "acl 2025", "lolla"."""
+        return [show_out(s) for s in index.find_shows(q, limit)]
+
+    @app.get("/api/shows/{setlist_id}/similar", response_model=list[SimilarShow])
+    def similar_shows(
+        setlist_id: ShowId,
+        index: IndexDep,
+        limit: Annotated[int, Query(ge=1, le=20)] = 5,
+    ) -> list[SimilarShow]:
+        """Shows with the closest whole setlist (rare songs count more)."""
+        try:
+            pairs = index.similar(setlist_id, limit)
+        except KeyError:
+            raise HTTPException(404, "Show not found (or it has no setlist)") from None
+        return [
+            SimilarShow(show=show_out(s), similarity=round(sim, 4), song_count=len(s.song_ids))
+            for s, sim in pairs
+        ]
+
     @app.get("/api/shows/{setlist_id}", response_model=ShowDetail)
     def show_detail(setlist_id: ShowId, session: SessionDep) -> ShowDetail:
         """One show's full setlist, in order."""
@@ -399,6 +426,7 @@ def create_app(
         return ShowDetail(
             id=setlist.id,
             date=setlist.event_date,
+            event=setlist.event_name,
             venue=venue.name if venue else None,
             city=venue.city if venue else None,
             country=venue.country if venue else None,

@@ -344,3 +344,65 @@ def test_pro_shot_reviews_file_parses():
     labels = read_pro_shot_reviews(str(path))
     assert labels["KJWWMTQxPyE"] is True  # Summer Sonic 2026 broadcast re-upload
     assert set(labels.values()) <= {True, False, None}
+
+
+ACL = ShowContext(
+    date(2025, 10, 4), "T-Mobile Stage", "Austin", event="Austin City Limits (Weekend 1)"
+)
+
+
+def test_event_name_counts_as_the_place():
+    after = datetime(2025, 10, 20, tzinfo=UTC)  # not within 14 days: no upload bonus
+    full_name = score_video(video("The Strokes - Austin City Limits 2025", published_at=after), ACL)
+    initials = score_video(video("The Strokes ACL 2025 Full Set", published_at=after), ACL)
+    assert full_name.accepted and initials.accepted
+    assert any("ACL" in r for r in initials.reasons)
+    # Without the event name, the title says nothing about T-Mobile Stage.
+    no_event = ShowContext(ACL.event_date, ACL.venue, "Dallas")
+    title = video("The Strokes - Austin City Limits 2025", published_at=after)
+    assert not score_video(title, no_event).accepted
+
+
+def test_part_of_an_event_name_is_another_edition():
+    lolla = ShowContext(
+        date(2022, 3, 19), "Flow Stage", "San Isidro", event="Lollapalooza Argentina"
+    )
+    after = datetime(2022, 4, 20, tzinfo=UTC)
+    chile = score_video(video("The Strokes - Lollapalooza Chile 2022", published_at=after), lolla)
+    title = "The Strokes Lollapalooza Argentina 2022"
+    argentina = score_video(video(title, published_at=after), lolla)
+    assert not any("place" in r for r in chile.reasons)
+    assert any("place" in r for r in argentina.reasons)
+
+
+def test_generic_venue_words_are_not_the_place():
+    v_fest = ShowContext(date(2004, 8, 22), "Hylands Park", "Chelmsford")
+    t_in_the_park = video("The Strokes - T in the Park festival 2004", duration_s=2720)
+    assert not score_video(t_in_the_park, v_fest).accepted
+
+
+def test_the_other_weekend_is_another_show():
+    weekend_1 = ShowContext(
+        date(2026, 4, 11), "Coachella Stage", "Indio", event="Coachella (Weekend 1)"
+    )
+    after = datetime(2026, 5, 20, tzinfo=UTC)
+    other = score_video(
+        video("The Strokes - Reptilia (Coachella 2026) Weekend 2", published_at=after), weekend_1
+    )
+    same = score_video(
+        video("The Strokes - Reptilia (Coachella 2026) W1", published_at=after), weekend_1
+    )
+    assert not other.accepted
+    assert same.accepted
+
+
+def test_the_other_weekend_in_the_description():
+    weekend_1 = ShowContext(
+        date(2026, 4, 11), "Coachella Stage", "Indio", event="Coachella (Weekend 1)"
+    )
+    after = datetime(2026, 5, 20, tzinfo=UTC)
+    title = "The Strokes - Reptilia (Live at Coachella 2026)"
+    other = video(title, published_at=after, description="The loudest moment of weekend 2.")
+    both = video(title, published_at=after, description="Filmed at weekend 1 and weekend 2.")
+    assert not score_video(other, weekend_1).accepted
+    assert score_video(both, weekend_1).accepted

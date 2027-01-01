@@ -357,3 +357,13 @@ def test_pro_filter_counts_only_videos_of_your_songs_and_shows_them_first(engine
     [juicebox] = match("Juicebox")
     assert juicebox["videos"][0]["id"] == "proclip"
     assert match("Hard to Explain") == []  # its only pro video is of another song
+
+
+def test_find_and_similar_shows(engine):
+    client = make_client(engine)
+    assert [s["id"] for s in client.get("/api/shows", params={"q": "golden gate"}).json()] == [
+        SF_SHOW
+    ]
+    assert client.get("/api/shows", params={"q": "nowhere"}).json() == []
+    assert client.get(f"/api/shows/{SF_SHOW}/similar").json() == []  # the only show
+    assert client.get("/api/shows/nope/similar").status_code == 404

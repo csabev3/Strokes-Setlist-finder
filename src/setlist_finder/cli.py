@@ -9,6 +9,7 @@ uv run python -m setlist_finder videos --rescore    # re-rank stored videos (fre
 uv run python -m setlist_finder videos --refresh    # re-fetch stored videos' details (~1 unit/50)
 uv run python -m setlist_finder add-video https://youtu.be/KJWWMTQxPyE 348bd9b --pro  # by hand
 uv run python -m setlist_finder pro-shot --file data/pro_shot_reviews.csv  # reviewed labels
+uv run python -m setlist_finder event-names data/event_names.csv  # "Austin City Limits", ...
 uv run python -m setlist_finder serve --reload      # web API on http://127.0.0.1:8000
 """
 
@@ -188,6 +189,27 @@ def cmd_pro_shot(args: argparse.Namespace) -> None:
     print(f"Updated {found} of {len(labels)} videos ({len(labels) - found} not in this database).")
 
 
+def read_event_names(path: str) -> dict[str, str | None]:
+    """setlist id -> event name from a CSV (blank name = none)."""
+    with open(path, encoding="utf-8", newline="") as f:
+        lines = (line for line in f if not line.startswith("#"))
+        return {row["setlist_id"]: row["event"].strip() or None for row in csv.DictReader(lines)}
+
+
+def cmd_event_names(args: argparse.Namespace) -> None:
+    """Give shows the names people know them by (setlist.fm only has the venue)."""
+    names = read_event_names(args.file)
+    engine = make_engine()
+    init_db(engine)
+    with session_scope(engine) as session:
+        found = 0
+        for setlist_id, name in names.items():
+            if setlist := session.get(Setlist, setlist_id):
+                setlist.event_name = name
+                found += 1
+    print(f"Named {found} of {len(names)} shows ({len(names) - found} not in this database).")
+
+
 def cmd_match(args: argparse.Namespace) -> None:
     engine = make_engine()
     init_db(engine)
@@ -291,6 +313,10 @@ def main() -> None:
     which.add_argument("--auto", action="store_true", help="forget the mark; guess again")
     which.add_argument("--file", help="apply a reviews CSV (data/pro_shot_reviews.csv)")
     p.set_defaults(func=cmd_pro_shot)
+
+    p = sub.add_parser("event-names", parents=[common], help="name shows (festivals, TV)")
+    p.add_argument("file", help="CSV of setlist_id,event (data/event_names.csv)")
+    p.set_defaults(func=cmd_event_names)
 
     p = sub.add_parser("serve", parents=[common], help="run the web API")
     p.add_argument("--host", default="127.0.0.1")

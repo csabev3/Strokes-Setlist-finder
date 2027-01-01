@@ -48,6 +48,9 @@ class VideoOut(BaseModel):
 class ShowOut(BaseModel):
     id: str
     date: date
+    event: str | None = Field(
+        None, description='What people call it, e.g. "Austin City Limits (Weekend 1)"'
+    )
     venue: str | None
     city: str | None
     country: str | None
@@ -91,6 +94,12 @@ class SetlistSongOut(BaseModel):
     tape: bool
     cover: bool
     info: str | None
+
+
+class SimilarShow(BaseModel):
+    show: ShowOut
+    similarity: float = Field(description="Weighted overlap of the two setlists, 0-1")
+    song_count: int
 
 
 class ShowDetail(ShowOut):

@@ -177,3 +177,61 @@ def test_song_stats_for_a_song_played_once():
     stats = idx.song_stats(3)
     assert stats.longest_gap is None
     assert stats.per_year == [(2020, 1, 1)]
+
+
+def test_find_shows_by_name_initials_and_place():
+    def named(id_, day, event, city):
+        return Show(
+            id=id_,
+            event_date=date(2025, 10, day),
+            url="u",
+            song_ids=frozenset({1}),
+            venue="T-Mobile Stage",
+            city=city,
+            country="United States",
+            event=event,
+        )
+
+    idx = SetlistIndex(
+        [
+            named("acl1", 4, "Austin City Limits (Weekend 1)", "Austin"),
+            named("acl2", 11, "Austin City Limits (Weekend 2)", "Austin"),
+            named("bill", 2, "MTV $2 Bill Concert", "Los Angeles"),
+            named("plain", 20, None, "Austin"),
+        ],
+        NAMES,
+    )
+    ids = lambda q: [s.id for s in idx.find_shows(q)]  # noqa: E731
+    assert ids("$2 bill") == ["bill"]
+    assert ids("acl") == ["acl2", "acl1"]  # initials; newest first
+    assert ids("austin city") == ["acl2", "acl1"]
+    assert ids("austin")[-1] == "plain"  # unnamed shows after named ones
+    assert ids("weekend 2") == ["acl2"]
+    assert ids("nothing like this") == []
+
+
+def test_similar_shows_by_whole_setlist(index):
+    similar = index.similar("full", limit=3)
+    assert similar[0][0].id == "staples"  # shares 4 of its 5 songs
+    assert all(s.id != "full" for s, _ in similar)
+    assert similar == sorted(similar, key=lambda p: p[1], reverse=True)
+
+
+def test_repeated_songs_make_a_setlist_less_alike():
+    # Same songs, but one show played song 2 twice (like the $2 Bill show's repeats).
+    twice = Show(
+        id="twice", event_date=date(2002, 2, 2), url="u/twice",
+        song_ids=frozenset({1, 2, 3}), order=(1, 2, 3, 2),
+    )  # fmt: skip
+    once = Show(
+        id="once", event_date=date(2002, 3, 1), url="u/once",
+        song_ids=frozenset({1, 2, 3}), order=(1, 2, 3),
+    )  # fmt: skip
+    same = Show(
+        id="same", event_date=date(2002, 3, 2), url="u/same",
+        song_ids=frozenset({1, 2, 3}), order=(3, 2, 1, 2),
+    )  # fmt: skip
+    index = SetlistIndex([twice, once, same], NAMES)
+    (first, a), (second, b) = index.similar("twice")
+    assert first.id == "same" and a == 1.0  # same songs, same repeats
+    assert second.id == "once" and 0 < b < 1

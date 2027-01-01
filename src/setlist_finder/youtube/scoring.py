@@ -67,6 +67,8 @@ _STOPWORDS = {
     "the", "and", "of", "at", "de", "da", "do", "del", "la", "le", "el", "les", "los", "das",
     "stage", "main", "escenario", "principal", "scene", "palco", "buhne",
     "live",  # in nearly every concert video title ("Saturday Night Live", "Billboard Live")
+    "festival", "music", "arts", "weekend", "concert",  # generic parts of event names
+    "park", "stadium", "arena",  # generic parts of venue names ("T in the Park" isn't Hylands Park)
 }  # fmt: skip
 
 SHORT_SPOT_SONGS = 4  # a setlist this short is a TV/radio spot, not a concert
@@ -78,6 +80,7 @@ class ShowContext:
     venue: str | None = None
     city: str | None = None
     songs: tuple[str, ...] = ()  # songs played (not tapes), for short TV/radio spots
+    event: str | None = None  # e.g. "Austin City Limits (Weekend 1)"; setlist.fm lacks it
 
 
 @dataclass(frozen=True)
@@ -144,14 +147,38 @@ def looks_pro_shot(title: str, channel: str, duration_s: int | None) -> bool:
     return bool(_PRO_TITLE.search(title))
 
 
-def place_tokens(show: ShowContext) -> set[str]:
-    words = normalize(f"{show.venue or ''} {show.city or ''}").split()
-    return {w for w in words if len(w) > 2 and w not in _STOPWORDS}
+def _tokens(text: str) -> set[str]:
+    return {w for w in normalize(text).split() if len(w) > 2 and w not in _STOPWORDS}
+
+
+def place_groups(show: ShowContext) -> list[tuple[set[str], bool]]:
+    """Word sets that each identify the place, and whether all words must match.
+
+    Venue + city, and the event's name, are matched separately, so "Outside Lands
+    2021" in a title counts as fully as "Golden Gate Park, San Francisco" would (as
+    one big set, either would only match a fraction of it). Part of a venue still
+    counts for something, but part of an event's name usually means another edition:
+    "Lollapalooza Chile" is not "Lollapalooza Argentina". So the event needs all its words.
+    """
+    groups = [(_tokens(f"{show.venue or ''} {show.city or ''}"), False)]
+    if show.event:
+        groups.append((_tokens(re.sub(r"\(.*?\)", " ", show.event)), True))  # drop "(Weekend 1)"
+    return [(words, whole) for words, whole in groups if words]
+
+
+def _weekend(text: str) -> str | None:
+    """'coachella weekend 2' / 'acl w2' / 'wknd 1' -> '2' / '2' / '1'.
+
+    None if no weekend is named, or both are ("weekends 1 and 2" fits either).
+    """
+    found = set(re.findall(r"\b(?:weekend|wknd|w)\s*([12])\b", text))
+    return found.pop() if len(found) == 1 else None
 
 
 def venue_initials(venue: str | None) -> str | None:
     """'Saturday Night Live' -> 'snl'. None for venues under 3 words."""
-    words = [w for w in normalize(venue or "").split() if w not in {"the", "of", "and", "with"}]
+    venue = re.sub(r"\(.*?\)", " ", venue or "")  # "ACL (Weekend 1)" -> "ACL"
+    words = [w for w in normalize(venue).split() if w not in {"the", "of", "and", "with"}]
     return "".join(w[0] for w in words) if len(words) >= 3 else None
 
 
@@ -201,19 +228,24 @@ def score_video(video: YouTubeVideo, show: ShowContext) -> VideoScore:
         elif years:
             add(-0.40, f"different year in title ({', '.join(sorted(years))})")
 
-    # Where
-    tokens = place_tokens(show)
+    # Where: the venue/city or the event, by name or initials ("SNL", "ACL")
     title_words, desc_words = set(title.split()), set(description.split())
-    initials = venue_initials(show.venue)
-    if initials and initials in title_words:
-        add(0.30, f"venue initials in title ({initials.upper()})")
+    initials = [i for i in (venue_initials(show.venue), venue_initials(show.event)) if i]
+    if found := next((i for i in initials if i in title_words), None):
+        add(0.30, f"venue/event initials in title ({found.upper()})")
         specific = True
-    elif tokens:
-        in_title = tokens & title_words
-        in_desc = (tokens & desc_words) - in_title
-        fraction = (len(in_title) + 0.5 * len(in_desc)) / len(tokens)
-        if fraction:
-            add(0.30 * fraction, f"place words: {', '.join(sorted(in_title | in_desc))}")
+    else:
+        best, best_words = 0.0, set()
+        for tokens, whole in place_groups(show):
+            in_title = tokens & title_words
+            in_desc = (tokens & desc_words) - in_title
+            if whole and len(in_title | in_desc) < len(tokens):
+                continue
+            fraction = (len(in_title) + 0.5 * len(in_desc)) / len(tokens)
+            if fraction > best:
+                best, best_words = fraction, in_title | in_desc
+        if best:
+            add(0.30 * best, f"place words: {', '.join(sorted(best_words))}")
             specific = True
 
     # What: a TV/radio spot's own song (only a few songs, so they're telling)
@@ -234,6 +266,12 @@ def score_video(video: YouTubeVideo, show: ShowContext) -> VideoScore:
             add(-0.20, "under a minute")
     if _FULL_SHOW_TITLE.search(title):
         add(0.10, "title says full show")
+
+    # "Coachella (Weekend 1)": a title saying weekend 2 is the other show
+    ours = _weekend(normalize(show.event or ""))
+    theirs = _weekend(title) or _weekend(description)
+    if ours and theirs and theirs != ours:
+        add(-0.30, f"says weekend {theirs}; this was weekend {ours}")
 
     # Talk about the band, not the band playing
     if m := _COMMENTARY.search(f"{title} {normalize(video.channel)}"):

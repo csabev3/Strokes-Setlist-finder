@@ -24,6 +24,7 @@ once as a `SetlistIndex` and scored in Python: fast, and easy to test.
 
 import difflib
 import math
+import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -34,6 +35,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from setlist_finder.ingest import normalize_song_name
 from setlist_finder.models import Setlist, Song
+from setlist_finder.youtube.text import normalize
 
 
 @dataclass(frozen=True)
@@ -46,6 +48,7 @@ class Show:
     city: str | None = None
     country: str | None = None
     tour: str | None = None
+    event: str | None = None  # "Austin City Limits (Weekend 1)"; see Setlist.event_name
     order: tuple[int, ...] = ()  # live songs in the order played (empty if unknown)
     encore: frozenset[int] = frozenset()  # songs played in an encore
 
@@ -135,6 +138,14 @@ class UnknownSongError(ValueError):
         self.suggestions = suggestions
 
 
+def _word_matches(typed: str, word: str) -> bool:
+    """A typed word matches the start of a word; short numbers must match whole
+    ("2" in "$2 bill" shouldn't match "2025", but "202" may)."""
+    if typed.isdigit() and len(typed) < 3:
+        return typed == word
+    return word.startswith(typed)
+
+
 def drop_duplicate_listings(shows: list[Show]) -> list[Show]:
     """Drop a show listed twice on setlist.fm (same date and venue) when another
     listing of it already has all its songs (e.g. one SNL night entered twice,
@@ -200,6 +211,7 @@ class SetlistIndex:
                     city=s.venue.city if s.venue else None,
                     country=s.venue.country if s.venue else None,
                     tour=s.tour_name,
+                    event=s.event_name,
                     order=tuple(ss.song_id for ss in live),
                     encore=frozenset(ss.song_id for ss in live if ss.is_encore),
                 )
@@ -302,6 +314,59 @@ class SetlistIndex:
             closers=sum(1 for s in played if s.order[-1:] == (song_id,)),
             encores=sum(1 for s in played if song_id in s.encore),
         )
+
+    def find_shows(self, query: str, limit: int = 6) -> list[Show]:
+        """Shows whose name, venue, city, country or year match every word typed,
+        e.g. "$2 bill", "acl 2025", "coachella", "lolla chile". Words match the
+        start of a word ("lolla" finds Lollapalooza); an event's initials count
+        too ("acl"). Named events first, then newest.
+        """
+        words = normalize(query).split()
+        if not words:
+            return []
+        found = []
+        for show in self.shows:
+            name = show.event or ""
+            text = normalize(
+                f"{name} {show.venue or ''} {show.city or ''} {show.country or ''}"
+                f" {show.event_date.year} {show.event_date:%B}"
+            ).split()
+            initials = "".join(w[0] for w in normalize(re.sub(r"\(.*?\)", "", name)).split())
+            if len(initials) >= 3:
+                text.append(initials)
+            if all(any(_word_matches(w, t) for t in text) for w in words):
+                found.append(show)
+        found.sort(key=lambda s: (s.event is not None, s.event_date), reverse=True)
+        return found[:limit]
+
+    def similar(self, show_id: str, limit: int = 5) -> list[tuple[Show, float]]:
+        """Shows with the closest whole setlist, best first.
+
+        Weighted Jaccard over songs *with repeats*: a song played twice counts
+        twice, so the $2 Bill show (17 songs, 3 of them played twice) isn't
+        "100% alike" a show that played each of its 14 songs once. Rare songs count
+        more. Same-night duplicate listings are already dropped.
+        """
+        show = next((s for s in self.shows if s.id == show_id), None)
+        if show is None:
+            raise KeyError(show_id)
+        plays = self._plays(show)
+        scored = []
+        for other in self.shows:
+            if other.id == show_id or not other.song_ids & show.song_ids:
+                continue
+            theirs = self._plays(other)
+            both = plays.keys() | theirs.keys()
+            shared = sum(self.songs[i].weight * min(plays[i], theirs[i]) for i in both)
+            total = sum(self.songs[i].weight * max(plays[i], theirs[i]) for i in both)
+            scored.append((other, shared / total))
+        scored.sort(key=lambda pair: (pair[1], pair[0].event_date), reverse=True)
+        return scored[:limit]
+
+    @staticmethod
+    def _plays(show: Show) -> Counter[int]:
+        """How many times each song was played (once each if the order is unknown)."""
+        return Counter(show.order or show.song_ids)
 
     def facets(self) -> Facets:
         """Year range, countries and tours with show counts, for the filter menus."""

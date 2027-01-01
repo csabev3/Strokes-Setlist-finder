@@ -30,6 +30,7 @@ const state = {
   facets: null, // {year_min, year_max, countries}
   shownIds: [], // show ids on the page, in order (sent as "exclude" for load more)
   active: -1, // highlighted suggestion
+  showHits: { query: "", shows: [] }, // shows matching what's typed (from /api/shows)
   requestId: 0, // ignore responses to searches that are no longer current
   pageId: 0, // same, for song pages
   searchScroll: 0, // where the search page was scrolled to, restored on "back"
@@ -114,6 +115,16 @@ function songLink(name, id = state.byName.get(name)) {
   return el("a", { class: "song-link", href: `#/song/${id}`, title: `About ${name}` }, name);
 }
 
+/** What to call a show: its event ("Austin City Limits") if known, else the venue. */
+const showName = (show) => show.event || show.venue || show.city || "Unknown venue";
+
+/** Open a page like #/show/abc, remembering we came from the search (see route()). */
+function openPage(href) {
+  const fromSearch = page.hidden || history.state?.fromSearch;
+  history.pushState({ fromSearch }, "", href);
+  route();
+}
+
 /** "3 years, 8 months" / "5 months" / "12 days". */
 function formatGap(days) {
   const years = Math.floor(days / 365.25);
@@ -143,48 +154,93 @@ function setStatus(...children) {
 
 // ---- song picker ------------------------------------------------------------
 
+/**
+ * What the box suggests for what's typed: songs to add to the search, then shows
+ * to open ("$2 bill", "coachella 2026"). Songs are matched here; shows come from
+ * /api/shows, fetched as you type (see findShows).
+ */
 function currentSuggestions() {
   const query = normalize(input.value.trim());
   if (!query) return [];
-  return state.songs
+  const songs = state.songs
     .filter((s) => !state.picked.includes(s.id) && normalize(s.name).includes(query))
     .sort(
       (a, b) =>
         normalize(b.name).startsWith(query) - normalize(a.name).startsWith(query) ||
         a.name.localeCompare(b.name),
     )
-    .slice(0, 8);
+    .slice(0, 8)
+    .map((song) => ({ kind: "song", key: `song-${song.id}`, song }));
+  const shows = state.showHits.query === query ? state.showHits.shows : [];
+  return [...songs, ...shows.map((show) => ({ kind: "show", key: `show-${show.id}`, show }))];
+}
+
+function choose(item) {
+  if (item.kind === "song") {
+    pick(item.song.id);
+    return;
+  }
+  input.value = "";
+  state.active = -1;
+  renderSuggestions();
+  openPage(`#/show/${item.show.id}`);
+}
+
+let showTimer = 0;
+function findShows() {
+  clearTimeout(showTimer);
+  const query = normalize(input.value.trim());
+  if (query.length < 2) return;
+  showTimer = setTimeout(async () => {
+    try {
+      const shows = await api(`/api/shows?limit=5&q=${encodeURIComponent(input.value.trim())}`);
+      state.showHits = { query, shows };
+      if (normalize(input.value.trim()) === query) renderSuggestions();
+    } catch {} // suggestions are a nicety; songs still work without them
+  }, 150);
 }
 
 function renderSuggestions() {
   const items = currentSuggestions();
   if (state.active >= items.length) state.active = items.length - 1;
+  const option = (item, i, ...content) =>
+    el(
+      "li",
+      {
+        id: `option-${item.key}`,
+        role: "option",
+        "aria-selected": String(i === state.active),
+        class: [item.kind === "show" && "show-option", i === state.active && "active"]
+          .filter(Boolean)
+          .join(" ") || null,
+        // mousedown (not click) so the input doesn't lose focus first
+        onmousedown: (event) => {
+          event.preventDefault();
+          choose(item);
+        },
+      },
+      ...content,
+    );
+  const firstShow = items.findIndex((item) => item.kind === "show");
   fill(
     suggestionList,
-    items.map((song, i) =>
-      el(
-        "li",
-        {
-          id: `option-${song.id}`,
-          role: "option",
-          "aria-selected": String(i === state.active),
-          class: i === state.active ? "active" : null,
-          // mousedown (not click) so the input doesn't lose focus first
-          onmousedown: (event) => {
-            event.preventDefault();
-            pick(song.id);
-          },
-        },
-        el("span", {}, song.name),
-        el("span", { class: "plays" }, `${song.play_count} shows`),
-      ),
-    ),
+    items.map((item, i) => [
+      i === firstShow ? el("li", { class: "group", role: "presentation" }, "Shows") : null,
+      item.kind === "song"
+        ? option(item, i, el("span", {}, item.song.name), el("span", { class: "plays" }, `${item.song.play_count} shows`))
+        : option(
+            item,
+            i,
+            el("span", {}, showName(item.show)),
+            el("span", { class: "plays" }, formatDate(item.show.date)),
+          ),
+    ]),
   );
   suggestionList.hidden = items.length === 0;
   input.setAttribute("aria-expanded", String(items.length > 0));
   input.setAttribute(
     "aria-activedescendant",
-    state.active >= 0 && items[state.active] ? `option-${items[state.active].id}` : "",
+    state.active >= 0 && items[state.active] ? `option-${items[state.active].key}` : "",
   );
 }
 
@@ -210,7 +266,7 @@ function renderPicked() {
     ? state.picked.length >= MAX_PICKS
       ? "max 10 songs"
       : "add another song"
-    : "type a song, e.g. reptilia";
+    : "type a song or a show, e.g. reptilia, $2 bill";
   input.disabled = state.picked.length >= MAX_PICKS;
 }
 
@@ -235,6 +291,7 @@ function unpick(id) {
 input.addEventListener("input", () => {
   state.active = 0;
   renderSuggestions();
+  findShows();
 });
 
 input.addEventListener("keydown", (event) => {
@@ -244,7 +301,7 @@ input.addEventListener("keydown", (event) => {
   } else if (event.key === "ArrowUp" && items.length) {
     state.active = (state.active - 1 + items.length) % items.length;
   } else if (event.key === "Enter" && items.length) {
-    pick(items[Math.max(state.active, 0)].id);
+    choose(items[Math.max(state.active, 0)]);
   } else if (event.key === "Escape") {
     input.value = "";
     state.active = -1;
@@ -491,8 +548,12 @@ function resultRow(result, rank, pickedNames) {
     el(
       "span",
       { class: "row__where" },
-      el("span", { class: "row__venue" }, show.venue || show.city || "Unknown venue"),
-      el("span", { class: "row__place" }, place, show.tour ? ` · ${show.tour}` : ""),
+      el("span", { class: "row__venue" }, showName(show)),
+      el(
+        "span",
+        { class: "row__place" },
+        [show.event && show.venue, place, show.tour].filter(Boolean).join(" · "),
+      ),
     ),
     el(
       "span",
@@ -551,6 +612,7 @@ function showDetails(result, pickedNames, onVideos) {
     el(
       "div",
       { class: "links" },
+      el("a", { href: `#/show/${show.id}` }, "Show page ›"),
       el("a", { href: show.setlist_url, target: "_blank", rel: "noopener" }, "Setlist on setlist.fm ↗"),
     ),
   );
@@ -561,27 +623,30 @@ function showDetails(result, pickedNames, onVideos) {
 function setlistPanel(showId, pickedNames, songCount) {
   const list = el("ol", { class: "setlist" }, el("li", { class: "encore" }, "loading…"));
   api(`/api/shows/${encodeURIComponent(showId)}`)
-    .then((data) => {
-      const rows = [];
-      let inEncore = false;
-      for (const song of data.songs) {
-        if (song.encore && !inEncore) rows.push(el("li", { class: "encore" }, "— encore —"));
-        inEncore = song.encore;
-        const notes = [song.cover && "cover", song.tape && "tape", song.info].filter(Boolean).join(", ");
-        const classes = [pickedNames.has(song.name) && "picked", song.tape && "tape"].filter(Boolean);
-        rows.push(
-          el(
-            "li",
-            { class: classes.join(" ") || null },
-            song.tape ? song.name : songLink(song.name, song.song_id),
-            notes ? ` (${notes})` : null,
-          ),
-        );
-      }
-      fill(list, rows);
-    })
+    .then((data) => fillSetlist(list, data.songs, pickedNames))
     .catch((error) => fill(list, el("li", { class: "encore" }, `couldn't load: ${error.message}`)));
   return el("div", { class: "setlist-box" }, el("h3", {}, `Setlist (${songCount} songs)`), list);
+}
+
+/** A setlist in order, encore marked, your picks highlighted, songs linking to their pages. */
+function fillSetlist(list, songs, pickedNames) {
+  const rows = [];
+  let inEncore = false;
+  for (const song of songs) {
+    if (song.encore && !inEncore) rows.push(el("li", { class: "encore" }, "— encore —"));
+    inEncore = song.encore;
+    const notes = [song.cover && "cover", song.tape && "tape", song.info].filter(Boolean).join(", ");
+    const classes = [pickedNames.has(song.name) && "picked", song.tape && "tape"].filter(Boolean);
+    rows.push(
+      el(
+        "li",
+        { class: classes.join(" ") || null },
+        song.tape ? song.name : songLink(song.name, song.song_id),
+        notes ? ` (${notes})` : null,
+      ),
+    );
+  }
+  fill(list, rows);
 }
 
 // ---- videos ---------------------------------------------------------------------
@@ -655,6 +720,7 @@ function videoNote(video, matched) {
       (have ? ` (it has ${have} of your songs).` : " (not in its tracklist).");
   }
   if (!video.full_show) return null;
+  if (!matched.length) return "Full-show recording: the whole set in one video.";
   if (matched.length === 1) {
     return `Full show: ${matched[0]} is in here, but the uploader didn't timestamp it.`;
   }
@@ -780,7 +846,7 @@ const pageTitle = $("#page-title");
 const pageBody = $("#page-body");
 
 function route() {
-  const match = location.hash.match(/^#\/song\/(\d+)$/);
+  const match = location.hash.match(/^#\/(song|show)\/([\w-]+)$/);
   const wasOpen = !page.hidden;
   if (!match) {
     page.hidden = true;
@@ -792,7 +858,8 @@ function route() {
   if (!wasOpen) state.searchScroll = window.scrollY;
   page.hidden = false;
   document.body.classList.add("paged");
-  songPage(Number(match[1]));
+  if (match[1] === "song") songPage(Number(match[2]));
+  else showPage(match[2]);
   page.scrollIntoView({ block: "start" });
 }
 
@@ -815,17 +882,15 @@ document.addEventListener("click", (event) => {
   const link = event.target.closest?.('a[href^="#/"]');
   if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
   event.preventDefault();
-  const fromSearch = page.hidden || history.state?.fromSearch;
-  history.pushState({ fromSearch }, "", link.getAttribute("href"));
-  route();
+  openPage(link.getAttribute("href"));
 });
 
-/** "Aug 2, 2003 · WTC Open Air Stadium, Osaka", linking to the source setlist. */
+/** "Aug 2, 2003 · Austin City Limits, Austin", linking to the show's page. */
 function showLine(show) {
-  const where = [show.venue, show.city].filter(Boolean).join(", ");
+  const where = [showName(show), show.city !== showName(show) && show.city].filter(Boolean).join(", ");
   return el(
     "a",
-    { href: show.setlist_url, target: "_blank", rel: "noopener", class: "show-line" },
+    { href: `#/show/${show.id}`, class: "show-line" },
     el("time", { datetime: show.date }, formatDate(show.date)),
     where ? ` · ${where}` : "",
   );
@@ -924,6 +989,100 @@ async function songPage(id) {
       "Worked out from every Strokes setlist on ",
       el("a", { href: "https://www.setlist.fm", target: "_blank", rel: "noopener" }, "setlist.fm"),
       ".",
+    ),
+  );
+}
+
+/** A show's own page: its setlist, videos, and the shows with the closest setlists. */
+async function showPage(id) {
+  const requestId = ++state.pageId;
+  pageTitle.textContent = "show.exe — loading";
+  fill(pageBody, backButton(), el("p", { class: "page-status" }, "> loading…"));
+  let show, similar;
+  try {
+    [show, similar] = await Promise.all([
+      api(`/api/shows/${encodeURIComponent(id)}`),
+      api(`/api/shows/${encodeURIComponent(id)}/similar`).catch(() => []), // none if no setlist
+    ]);
+  } catch (error) {
+    if (requestId !== state.pageId) return;
+    fill(pageBody, backButton(), el("p", { class: "page-status error" }, `> ${error.message}`));
+    return;
+  }
+  if (requestId !== state.pageId) return;
+  const name = showName(show);
+  pageTitle.textContent = `show.exe — ${name}`;
+  document.title = `${name} ${show.date.slice(0, 4)} · The Strokes Setlist Finder`;
+
+  const pickedNames = new Set(state.picked.map((i) => state.byId.get(i)?.name));
+  const matched = show.songs.filter((s) => pickedNames.has(s.name)).map((s) => s.name);
+  const live = show.songs.filter((s) => !s.tape).length;
+  const place = [show.city, show.country].filter(Boolean).join(", ");
+  const list = el("ol", { class: "setlist setlist--tall" });
+  fillSetlist(list, show.songs, pickedNames);
+  const videos = el("div", { class: "videos" });
+  loadVideos(videos, show.id, matched);
+
+  fill(
+    pageBody,
+    el(
+      "div",
+      { class: "page-actions" },
+      backButton(),
+      el("a", { href: show.setlist_url, target: "_blank", rel: "noopener", class: "btn btn--link" }, "Setlist on setlist.fm ↗"),
+    ),
+    el("h2", { class: "page-name" }, name),
+    el(
+      "p",
+      { class: "page-sub" },
+      el("time", { datetime: show.date }, formatDate(show.date)),
+      " · ",
+      [show.event && show.venue, place, show.tour].filter(Boolean).join(" · "),
+    ),
+    el(
+      "div",
+      { class: "details show-details" },
+      el("div", { class: "setlist-box" }, el("h3", {}, `Setlist (${live} songs)`), list),
+      videos,
+    ),
+    similar.length ? similarShows(similar) : null,
+    el(
+      "p",
+      { class: "page-credit" },
+      "Setlist from ",
+      el("a", { href: show.setlist_url, target: "_blank", rel: "noopener" }, "setlist.fm"),
+      ".",
+    ),
+  );
+}
+
+/** "Shows like this one": the closest whole setlists, as a black list like the results. */
+function similarShows(similar) {
+  return el(
+    "section",
+    { class: "similar" },
+    el("h3", {}, "Shows like this one"),
+    el(
+      "ol",
+      { class: "similar__list results-screen" },
+      similar.map(({ show, similarity }) =>
+        el(
+          "li",
+          {},
+          el(
+            "a",
+            { href: `#/show/${show.id}`, class: "similar__row" },
+            el("time", { datetime: show.date }, formatDate(show.date)),
+            el(
+              "span",
+              { class: "similar__where" },
+              el("span", { class: "row__venue" }, showName(show)),
+              el("span", { class: "row__place" }, [show.city, show.country].filter(Boolean).join(", ")),
+            ),
+            el("span", { class: "similar__pct", title: "How alike the setlists are (rare songs count more)" }, `${Math.round(similarity * 100)}% alike`),
+          ),
+        ),
+      ),
     ),
   );
 }
@@ -1034,7 +1193,7 @@ function songVideos(song) {
                 formatDate(item.show.date),
                 item.video.pro_shot ? el("span", { class: "tag tag--pro", title: PRO_TIP }, "PRO") : null,
               ),
-              el("span", {}, [item.show.venue, item.show.city].filter(Boolean).join(", ")),
+              el("span", {}, [showName(item.show), item.show.city].filter(Boolean).join(", ")),
             ),
           ),
         ),

@@ -62,7 +62,8 @@ $ uv run python -m setlist_finder match "Eternal Summer" "Ode to the Mets" "Hard
 
 ### YouTube videos (`youtube/`, `videos.py`)
 
-For each show we search YouTube for `"The Strokes <venue> <city> <year>"`,
+For each show we search YouTube for `"The Strokes <venue> <city> <year>"`
+(or `"The Strokes <event> <year>"` when the show has an event name, below),
 uploaded on or after the show date, then score every result
 ([`youtube/scoring.py`](src/setlist_finder/youtube/scoring.py)):
 
@@ -75,6 +76,13 @@ uploaded on or after the show date, then score every result
 - **TV spots** (SNL, late-night shows) rarely have a date in the title, so the venue's
   initials count ("SNL" = Saturday Night Live), and for spots of 4 songs or fewer a
   song from that spot in the title counts too. That tells SNL 2020 from SNL 2026.
+- **Event names:** setlist.fm often lists a festival by its stage ("T-Mobile Stage",
+  "Flow Stage") and the $2 Bill concert as "Zoetrope Studios", which nobody searches
+  for. [`data/event_names.csv`](data/event_names.csv) maps those shows to the names
+  people use ("Austin City Limits (Weekend 1)", "MTV $2 Bill Concert"); load it with
+  `event-names`. The event name counts as the place, but only as a whole: "Lollapalooza
+  Chile" is a different show from "Lollapalooza Argentina", and a title saying
+  "weekend 2" doesn't count for weekend 1.
 - **Points against:** a nearby *different* date (another tour stop), a different year, Shorts,
   and news/commentary ("news", "reaction", "interview" in the title, channel or description).
 
@@ -116,7 +124,10 @@ FastAPI app with interactive docs at `/docs`. Start it with
 | `GET /api/match?song_ids=12&song_ids=40` | shows ranked by match, with cached videos and notes. Optional `year_from`, `year_to`, `country`, `limit`, `offset`; returns `total` and `full_matches` for paging | no |
 | `POST /api/videos/{id}/unplayable` | hides a video the page's YouTube player couldn't play (e.g. a label blocks embedding, which the API can't tell) | no |
 | `GET /api/filters` | year range and countries (with show counts) for the filter menus | no |
+| `GET /api/shows?q=coachella` | shows found by event, venue, city or year, for the search box | no |
 | `GET /api/shows/{id}` | one show's full setlist | no |
+| `GET /api/shows/{id}/similar` | the shows with the closest whole setlists (rare songs count more) | no |
+| `GET /api/songs/{id}` | a song's stats: plays per year, debut, longest gap, openers/closers, best clips | no |
 | `GET /api/shows/{id}/videos` | videos of a show; searches YouTube the first time | once per show, ever |
 | `GET /api/health` | status and data counts | no |
 
@@ -136,7 +147,10 @@ and country; results come 10 at a time with a "Load more" button and a true tota
 The URL keeps your picks and filters (`/?songs=12,40&from=2020&country=Canada`),
 so a search can be shared. "Load more" sends the shows already on screen
 (`exclude`) rather than an offset, since rankings shift as shows get searched.
-Each result's headline is the venue, with the date under it. The colours follow [thestrokes.com](https://www.thestrokes.com)'s
+Each result's headline is the event name if it has one, else the venue.
+Typing in the search box also suggests **shows** ("$2 bill", "coachella 2026"),
+which open a **show page** (`#/show/<id>`): full setlist, videos, and "Shows like
+this one". Every song name links to a **song page** (`#/song/<id>`). The colours follow [thestrokes.com](https://www.thestrokes.com)'s
 palette. Video thumbnails only turn into
 YouTube players when clicked, which keeps the page light. Videos load
 automatically only for the top 3 un-searched results; the rest have a button,
@@ -155,7 +169,10 @@ uv sync                       # install dependencies
 uv run python -m setlist_finder ingest -v   # fetch every Strokes setlist (~1 min)
 uv run python -m setlist_finder stats       # see what was loaded
 uv run python -m setlist_finder match "Eternal Summer" "Hard to Explain" --videos
+uv run python -m setlist_finder event-names data/event_names.csv  # festival/TV names
+uv run python -m setlist_finder pro-shot --file data/pro_shot_reviews.csv  # reviewed labels
 uv run python -m setlist_finder videos --limit 20   # find videos for 20 more shows
+uv run python -m setlist_finder add-video <youtube link> <setlist id>  # add one by hand
 uv run python -m setlist_finder serve --reload      # site at http://127.0.0.1:8000, API docs at /docs
 uv run pytest                 # run tests (offline, no API key needed)
 ```

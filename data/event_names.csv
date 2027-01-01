@@ -1,0 +1,78 @@
+# What people call a show, when setlist.fm only gives a venue or a festival stage
+# ("T-Mobile Stage" = Austin City Limits, "Zoetrope Studios" = MTV $2 Bill Concert).
+# Used for titles, finding shows by name and YouTube searches. A blank event means
+# unsure: fill it in if you know. Apply with: python -m setlist_finder event-names <this>
+setlist_id,event,date,venue,city,why
+5bd60b00,Reading Festival,2001-08-24,Main Stage,Reading,known festival at this venue/city and date
+43d60b07,Leeds Festival,2001-08-25,Main Stage,Leeds,known festival at this venue/city and date
+4bd60b06,,2001-08-26,The Budweiser True Music Stage,Glasgow,"Glasgow, Aug 2001: a festival (Budweiser stage) but unsure which"
+4bd60bd2,MTV $2 Bill Concert,2002-02-02,Zoetrope Studios,Los Angeles,"the famous MTV $2 Bill show, filmed at Zoetrope Studios"
+53d60bb1,,2002-06-09,CMGI Field,Foxborough,"Foxborough stadium, June 2002: maybe a radio festival (WBCN River Rave?)"
+43d4cbeb,Big Day Out,2004-01-18,Orange Stage,Gold Coast,setlist.fm's venue is the festival's stage (Orange Stage)
+23d2fceb,Big Day Out,2004-01-23,Orange Stage,Sydney,setlist.fm's venue is the festival's stage (Orange Stage)
+53d067e1,Big Day Out,2004-01-24,Orange Stage,Sydney,setlist.fm's venue is the festival's stage (Orange Stage)
+13d349ad,Big Day Out,2004-01-26,Orange Stage,Melbourne,setlist.fm's venue is the festival's stage (Orange Stage)
+43d60b3f,Big Day Out,2004-01-30,Orange Stage,Adelaide,setlist.fm's venue is the festival's stage (Orange Stage)
+3bd37030,,2004-08-14,Randall's Island Park,New York,"Randall's Island, Aug 2004: a festival, unsure which"
+43d7e70f,V Festival,2004-08-21,Weston Park,Weston-under-Lizard,known festival at this venue/city and date (Weston Park)
+13dfed19,V Festival,2004-08-22,Hylands Park,Chelmsford,known festival at this venue/city and date (Hylands Park)
+63d6561b,,2006-06-21,Hyde Park,London,"Hyde Park, June 2006: maybe Wireless Festival?"
+7bd5ae80,Incheon Pentaport Rock Festival,2006-07-28,Songdo Daewoo Motors Field,Incheon,known festival at this venue/city and date
+4bd117ca,Fuji Rock Festival,2006-07-30,GREEN STAGE,Yuzawa,"setlist.fm's venue is the festival's stage (Green Stage, Naeba)"
+5bd42bd4,Isle of Wight Festival,2010-06-12,Seaclose Park,Newport,known festival at this venue/city and date (Seaclose Park)
+7bd5b638,Lollapalooza,2010-08-06,Budweiser Stage,Chicago,known festival at this venue/city and date (Grant Park)
+23d59c13,Outside Lands,2010-08-14,Golden Gate Park,San Francisco,known festival at this venue/city and date
+6bd52632,Austin City Limits,2010-10-08,Zilker Park,Austin,known festival at this venue/city and date (Zilker Park)
+bd3f122,New Orleans Jazz & Heritage Festival,2011-05-07,Fair Grounds Race Course,New Orleans,known festival at this venue/city and date (Fair Grounds)
+3d31da7,Bonnaroo,2011-06-12,Great Stage Park,Manchester,known festival at this venue/city and date (Great Stage Park)
+23d36c5f,Peace & Love Festival,2011-07-01,Folkets Park,Borlänge,known festival at this venue/city and date (Borlänge)
+53d083f9,Summer Sonic (Tokyo),2011-08-13,QVC Marine Field,Chiba,known festival at this venue/city and date
+43d0db17,Leeds Festival,2011-08-28,Bramham Park,Bramham,known festival at this venue/city and date (Bramham Park)
+5bd05bc0,Corona Capital,2011-10-15,Autódromo Hermanos Rodríguez,Mexico City,known festival at this venue/city and date
+63c02247,Governors Ball,2014-06-07,Randall's Island Park,New York,known festival at this venue/city and date
+7bce0e6c,FYF Fest,2014-08-24,Exposition Park,Los Angeles,known festival at this venue/city and date
+33c818e5,Shaky Knees,2015-05-08,Central Park,Atlanta,known festival at this venue/city and date
+23c91843,British Summer Time Hyde Park,2015-06-18,Hyde Park,London,known festival at this venue/city and date
+4bf4e766,Landmark Music Festival,2015-09-27,West Potomac Park,Washington,known festival at this venue/city and date
+4bf43346,Austin City Limits,2015-10-04,Zilker Park,Austin,known festival at this venue/city and date (Zilker Park)
+7bf2d6d8,,2015-12-12,Parque Fundidora,Monterrey,"Parque Fundidora, Dec 2015: a festival, unsure which"
+1bfed50c,Governors Ball,2016-06-03,Randall's Island Park,New York,known festival at this venue/city and date
+1bf96958,Festival Estéreo Picnic,2017-03-24,Parque Deportivo 222,Bogota,known festival at this venue/city and date
+3bf95cf0,Lollapalooza Brasil,2017-03-26,Autódromo de Interlagos,São Paulo,video titles for this show say so
+73e6bae9,Lollapalooza Argentina,2017-04-01,Main Stage 1,San Isidro,video titles for this show say so
+53e6af95,Lollapalooza Chile,2017-04-02,Parque O'Higgins,Santiago,known festival at this venue/city and date
+1b9075f0,All Points East,2019-05-25,Victoria Park,London,known festival at this venue/city and date
+439e631b,Lollapalooza,2019-08-01,T-Mobile Stage,Chicago,"known festival at this venue/city and date (T-Mobile Stage, Grant Park)"
+1b9a99ec,Corona Capital,2019-11-16,Autódromo Hermanos Rodríguez,Mexico City,known festival at this venue/city and date
+338d5c55,Shaky Knees,2021-10-24,Central Park,Atlanta,known festival at this venue/city and date
+b8ab5b6,Outside Lands,2021-10-29,Golden Gate Park,San Francisco,video titles for this show say so
+4b892b46,Lollapalooza Argentina,2022-03-19,Flow Stage,San Isidro,known festival at this venue/city and date (Flow Stage)
+53892365,Lollapalooza Chile,2022-03-20,VTR Stage,Santiago,video titles for this show say so
+7b897a1c,Lollapalooza Brasil,2022-03-25,Autódromo de Interlagos,São Paulo,video titles for this show say so
+7b896a0c,Festival Estéreo Picnic,2022-03-27,Escenario Principal,Briceño,known festival at this venue/city and date
+53b6bb2d,Pa'l Norte,2022-04-02,Parque Fundidora,Monterrey,known festival at this venue/city and date
+3b685e3,New Year's Eve Show (rescheduled),2022-04-06,Barclays Center,Brooklyn,"video titles for this show say so (""NYE in April"")"
+3bb70444,Corona Capital Guadalajara,2022-05-21,Valle VFG,Guadalajara,video titles for this show say so
+7bb432d0,Rosendal Garden Party,2022-06-08,Rosendals Trädgård,Stockholm,video titles for this show say so
+73b5da39,Roskilde Festival,2022-07-02,Dyrskuepladsen,Roskilde,video titles for this show say so
+33b52875,NOS Alive,2022-07-06,Passeio Marítimo de Algés,Oeiras,known festival at this venue/city and date (Algés)
+53b5070d,TRNSMT,2022-07-09,Main Stage,Glasgow,known festival at this venue/city and date (Glasgow Green)
+33b35c51,,2022-08-28,Brookside Park,Pasadena,"Brookside Park, Aug 2022 (during the stadium tour): unsure"
+7bb98640,Kilby Block Party,2023-05-13,Kilby Stage,Salt Lake City,setlist.fm's venue is the festival's stage
+3a4edcf,Fuji Rock Festival,2023-07-28,GREEN STAGE,Yuzawa,"setlist.fm's venue is the festival's stage (Green Stage, Naeba)"
+63a41227,Incheon Pentaport Rock Festival,2023-08-05,Songdo Moonlight Festival Park,Incheon,known festival at this venue/city and date
+53a51b61,All Points East,2023-08-25,Victoria Park,London,video titles for this show say so
+53465395,Austin City Limits (Weekend 1),2025-10-04,T-Mobile Stage,Austin,video titles for this show say so
+4b4787ba,Austin City Limits (Weekend 2),2025-10-11,T-Mobile Stage,Austin,video titles for this show say so
+b404162,Coachella (Weekend 1),2026-04-11,Coachella Stage,Indio,setlist.fm's venue is the festival's stage
+1b404160,Coachella (Weekend 2),2026-04-18,Coachella Stage,Indio,setlist.fm's venue is the festival's stage; video titles for this show say so
+4b4c337e,Bonnaroo,2026-06-12,Great Stage Park,Manchester,known festival at this venue/city and date (Great Stage Park)
+434c67f3,,2026-07-19,Skipper Stage,St. Paul,"Skipper Stage, St. Paul, July 2026: maybe Minnesota Yacht Club Festival?"
+7349e601,Just Like Heaven,2026-08-22,Brookside Park,Pasadena,video titles for this show say so
+348fd83,Music Midtown,2026-09-18,Peachtree Stage,Atlanta,"setlist.fm's venue is the festival's stage (Peachtree Stage, Piedmont Park)"
+13497d6d,Sea.Hear.Now,2026-09-20,Surf Stage,Asbury Park,video titles for this show say so
+5b7553c0,,2026-10-02,Flushing Meadows Corona Park,Queens,"Flushing Meadows Corona Park, Oct 2026: unsure"
+73741219,Corona Capital,2026-11-22,Corona Stage,Mexico City,setlist.fm's venue is the festival's stage; video titles for this show say so
+3b726094,Primavera Sound Santiago,2026-11-27,Parque Ciudad Empresarial,Santiago,known festival at this venue/city and date (Parque Ciudad Empresarial)
+33707cc1,Primavera Sound Buenos Aires,2026-11-29,Primavera Stage,Buenos Aires,setlist.fm's venue is the festival's stage
+43740bbb,Primavera Sound São Paulo,2026-12-05,Palco Heineken,São Paulo,video titles for this show say so

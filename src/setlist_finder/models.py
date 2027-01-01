@@ -69,6 +69,11 @@ class Setlist(Base):
     venue_id: Mapped[str | None] = mapped_column(ForeignKey("venues.id"))
     event_date: Mapped[date] = mapped_column(Date, index=True)
     tour_name: Mapped[str | None] = mapped_column(String(255))
+    # What people call the show ("Austin City Limits (Weekend 1)", "MTV $2 Bill
+    # Concert"): setlist.fm's API has no such field, only the venue, which for a
+    # festival is often a stage ("T-Mobile Stage"). From data/event_names.csv;
+    # the setlist.fm import never touches it.
+    event_name: Mapped[str | None] = mapped_column(String(255))
     url: Mapped[str] = mapped_column(String(512))
     last_updated: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     fetched_at: Mapped[datetime] = mapped_column(

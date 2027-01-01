@@ -55,6 +55,12 @@ def test_build_query(loaded):
     assert query == "The Strokes Golden Gate Park San Francisco 2006"
 
 
+def test_build_query_uses_the_event_name(loaded):
+    setlist = loaded.get(Setlist, SF_SHOW)
+    setlist.event_name = "Outside Lands (Day 1)"
+    assert build_query(setlist) == "The Strokes Outside Lands 2006"
+
+
 def test_search_scores_stores_and_caches(loaded):
     fake = FakeYouTube([BAD, MEH, GOOD])
     finder = VideoFinder(loaded, fake)
