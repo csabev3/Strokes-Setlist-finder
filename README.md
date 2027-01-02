@@ -210,3 +210,5 @@ Setlist data comes from [setlist.fm](https://www.setlist.fm), used under their
 [API terms](https://www.setlist.fm/help/terms) for non-commercial purposes.
 Every concert links back to its setlist.fm page. Videos are found with the
 [YouTube Data API](https://developers.google.com/youtube/v3) and link to YouTube.
+
+Built with help from [Claude Code](https://claude.com/claude-code).
